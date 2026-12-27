@@ -80,6 +80,23 @@ RSpec.describe SpecGuard::Diff::Examples do
     "a call of an asserting helper in a module" =>
       ["module Helps\n  def chk = expect(1).to(eq(2))\nend\ninclude Helps\nit(\"a\") { chk }",
        "module Helps\n  def chk = expect(1).to(eq(2))\nend\ninclude Helps\nit(\"a\") { 1 }", "proof/weakened"],
+    "a case taken out of a loop inside it" =>
+      ["it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }", "it(\"a\") { [1].each { |z| expect(z).to eq 2 } }",
+       "proof/weakened"],
+    "a loop inside it that is gone" =>
+      ["it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }", "it(\"a\") { expect(1).to eq 2 }", "proof/weakened"],
+    "a case taken out of a loop that calls an asserting helper" =>
+      ["def chk(n) = expect(n).to(eq(2))\nit(\"a\") { [1, 2].each { |z| chk z } }",
+       "def chk(n) = expect(n).to(eq(2))\nit(\"a\") { [1].each { |z| chk z } }", "proof/weakened"],
+    "a loop inside it with nothing in it" =>
+      ["it(\"a\") { for z in [1] do expect(z).to eq 2 end }", "it(\"a\") { for z in [] do expect(z).to eq 2 end }",
+       "proof/weakened"],
+    "a loop around it that only some of its assertions are now in" =>
+      ["[1, 2].each { |z| it(\"a\") { expect(z).to eq 2; expect(-z).to eq 2 } }",
+       "it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 }; expect(-1).to eq 2 }", "setup/weakened"],
+    "a case lost from the loop around it, for one more assertion" =>
+      ["[1, 2].each { |z| #{test} }", "[1].each { |z| it(\"a\") { expect(1).to eq 2; expect(2).to eq 1 } }",
+       "setup/weakened"],
     "a bare `next` before it" => [test, "next\n#{test}", "proof/removed"]
   }.each do |what, (before, after, code)|
     it "reports #{what}, tagged or not" do
@@ -165,6 +182,16 @@ RSpec.describe SpecGuard::Diff::Examples do
     "one loop split in two" => ["[1, 2].each #{block}", "[1].each #{block}\n[2].each #{block}"],
     "two calls put in a loop" => ["def self.adds(z) = #{test}\nadds 1\nadds 2",
                                   "def self.adds(z) = #{test}\n[1, 2].each { |z| adds z }"],
+    "a loop put inside it" => ["[1, 2].each { |z| it(\"a\") { expect(z).to eq 2 } }",
+                               "it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }"],
+    "a loop taken out of it" => ["it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }",
+                                 "[1, 2].each { |z| it(\"a\") { expect(z).to eq 2 } }"],
+    "a loop inside it written out" => ["it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }",
+                                       "it(\"a\") { expect(1).to eq 2; expect(2).to eq 2 }"],
+    "a loop inside it over a list that is not known" =>
+      ["it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }", "it(\"a\") { All::ROWS.each { |z| expect(z).to eq 2 } }"],
+    "a block inside it that is no loop" =>
+      ["it(\"a\") { expect(1).to eq 2 }", "it(\"a\") { travel_to(1) { expect(1).to eq 2 } }"],
     "a shorter list that only a hook uses" => ["ALL = [1, 2]\nbefore { ALL }\n#{test}",
                                                "ALL = [1]\nbefore { ALL }\n#{test}"],
     "a `let` with the name `skip`" => ["let(:skip) { 1 }\nbefore { page(1) }\n#{test}",
@@ -177,6 +204,23 @@ RSpec.describe SpecGuard::Diff::Examples do
     it "says nothing with `--all` for #{what}" do
       expect(codes(group(before), group(after), all: true)).to be_empty
     end
+  end
+
+  it "reports a case taken out of a constant that a loop inside an example uses" do
+    body = "ALL = [1, 2].freeze\nit(\"a\") { ALL.each { |z| expect(z).to eq 2 } }"
+
+    expect(codes(group(body), group(body.sub("[1, 2]", "[1]")), all: true)).to eq(["proof/weakened"])
+  end
+
+  it "says how often the assertions in a loop ran, and run now" do
+    init_repository
+    body = group('it("a") { [1, 2, 3].each { |z| expect(z).to eq 2 } }')
+    write "spec/t_spec.rb", body
+    commit
+    write "spec/t_spec.rb", body.sub("2, ", "")
+
+    expect(SpecGuard::Diff.new(project, all: true).call.findings.map(&:message))
+      .to eq(["“a” runs its assertions 2 times, not 3 as before"])
   end
 
   it "reports a condition around many examples once" do

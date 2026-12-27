@@ -32,9 +32,8 @@ module SpecGuard
         arrivals = added(@before.examples, @after.examples)
         changed(@before.examples.select { |example| unlinked?(example) }).flat_map do |path, was|
           candidates = now.fetch(path, []).reject { |example| !example.standalone? && linked_before?(example) }
-          compare(Matching.moved(Matching.in_order(was, candidates), arrivals)) do |old|
-            "the guarded example “#{Wording.excerpt(old.title)}”"
-          end
+          pairs = Matching.moved(Matching.alike(was, candidates), arrivals)
+          compare(Matching.reworded(pairs, candidates)) { |old| "the guarded example #{called(old)}" }
         end
       end
 
@@ -46,7 +45,7 @@ module SpecGuard
       def linked
         clauses = proof_pairs.group_by(&:first).transform_values { |found| found.map(&:last) }
         compare(clauses.keys) do |old, new|
-          "“#{Wording.excerpt(old.title)}”, which proves #{Wording.list(old.references & clauses[[old, new]])},"
+          "#{called(old)}, which proves #{Wording.list(old.references & clauses[[old, new]])},"
         end
       end
 
@@ -56,7 +55,8 @@ module SpecGuard
         @before.proofs.select { |reference, _| @project.active?(reference) }.flat_map do |reference, examples|
           now = @after.proofs[reference].group_by(&:path)
           changed(examples).flat_map do |path, was|
-            Matching.in_order(was, now.fetch(path, [])).map { |pair| [pair, reference] }
+            candidates = now.fetch(path, [])
+            Matching.reworded(Matching.alike(was, candidates), candidates).map { |pair| [pair, reference] }
           end
         end
       end
@@ -68,7 +68,7 @@ module SpecGuard
         arrivals = added(everything(@before), everything(@after))
         notices = changed(@before.unguarded).flat_map do |path, was|
           candidates = now.fetch(path, []).reject { |example| example.guarded? && guarded_before?(example) }
-          compare(Matching.moved(Matching.alike(was, candidates), arrivals)) { |old| "“#{Wording.excerpt(old.title)}”" }
+          compare(Matching.moved(Matching.alike(was, candidates), arrivals)) { |old| called(old) }
         end
         notices.reject { |notice| notice.code == "proof/changed" }
       end
@@ -116,7 +116,24 @@ module SpecGuard
         code, message = stopped(old, new) || edited(old, new)
         return if code.nil?
 
+        name = called(new)
+        message = "is now #{name}, and #{message}" unless name == called(old)
         Finding.new(severity: :notice, path: new.path, line: new.line, code: code, message: "#{subject} #{message}")
+      end
+
+      # An example by its name, and by its group when the file has or had another of
+      # that name.
+      def called(example)
+        group = example.place.last if shared_title?(example)
+        "“#{Wording.excerpt(example.title)}”#{" in “#{Wording.excerpt(group)}”" if group}"
+      end
+
+      def shared_title?(example)
+        @titles ||= Hash.new do |all, path|
+          all[path] = [@before, @after].filter_map { |suite| suite.file(path) }
+                                       .map { |file| file.examples.map(&:title).tally }
+        end
+        @titles[example.path].any? { |titles| titles.fetch(example.title, 0) > 1 }
       end
 
       # How an example that ran before no longer does, or nil.
@@ -133,13 +150,29 @@ module SpecGuard
 
       # How its code differs, or nil. Writing a planned example is what was asked for.
       def edited(old, new)
-        return if new.digest == old.digest || old.unwritten?
+        return if old.unwritten?
         return ["proof/weakened", "is now empty"] if new.unwritten?
+        return ["proof/weakened", fewer_checks(old, new)] if fewer_checks?(old, new)
+        return if new.digest == old.digest
 
         lost = [old.own_assertions - new.own_assertions, old.assertions - new.assertions].min
         return ["proof/weakened", "lost #{Wording.count(lost, 'assertion')}"] if lost.positive?
 
         ["proof/changed", "changed: confirm it can still fail for the same reason"]
+      end
+
+      # Whether the loops in its own code run its assertions less often, and no loop
+      # around it makes up for that. Lost assertions are counted apart.
+      def fewer_checks?(old, new)
+        was, now = [old, new].map(&:checks)
+        return false if was.nil? || now.nil? || was <= now || new.own_assertions < old.own_assertions
+        return new.cases.nil? == old.cases.nil? if old.cases.nil? || new.cases.nil?
+
+        was * old.cases > now * new.cases
+      end
+
+      def fewer_checks(old, new)
+        "runs its assertions #{Wording.count(new.checks, 'time')}, not #{old.checks} as before"
       end
 
       def removed(old, subject)
@@ -154,7 +187,8 @@ module SpecGuard
         same = file ? file.examples.select { |example| example.digest == old.digest } : []
         return "is now left out with `guard: false`" if same.any?(&:exempt?)
 
-        "is gone from this #{same_line?(old, same) ? 'group' : 'file'}#{', or lost its tag' if old.guarded?}"
+        place = same_line?(old, same) ? "group" : "file"
+        "is gone from this #{place}#{', was rewritten, or lost its tag' if old.guarded?}"
       end
 
       # The same line can be there for something else.

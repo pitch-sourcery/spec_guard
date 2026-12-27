@@ -9,6 +9,10 @@ module SpecGuard
       # body under a new name. A one-liner has no name, so it is known by its group.
       TRAITS = [%i[digest place], %i[digest], %i[name place], %i[name], %i[body], %i[nameless_place]].freeze
 
+      # Two examples whose names share more of their words than this are taken for one
+      # that was reworded.
+      LIKENESS = 0.5
+
       module_function
 
       # The pairs that share a trait.
@@ -25,12 +29,29 @@ module SpecGuard
         was.map { |old| [old, pairs[old]] }
       end
 
-      # The same, with what is left matched in order, so that a full rewrite of an
-      # example reads as a change.
-      def in_order(was, now)
-        pairs = alike(was, now)
-        remaining = now - pairs.map(&:last)
-        pairs.map { |old, new| [old, new || remaining.shift] }
+      # Matches what is left by name, the most alike first, so that an example with new
+      # words and new code reads as a change. The rest are gone: an example that has
+      # little in common with an old one did not replace it.
+      def reworded(pairs, now)
+        found = {}.compare_by_identity
+        likely(pairs.reject(&:last).map(&:first), now - pairs.map(&:last)).each do |old, new|
+          found[old] = new unless found.key?(old) || found.value?(new)
+        end
+        pairs.map { |old, new| [old, new || found[old]] }
+      end
+
+      # Each old example with each new one that has a name like it, the most alike first.
+      def likely(was, now)
+        shares = was.product(now).map { |old, new| [likeness(old, new), old, new] }
+        shares.select { |share, *| share > LIKENESS }.sort_by.with_index { |(share, *), at| [-share, at] }
+              .map { |_, *pair| pair }
+      end
+
+      # The share of their words that two examples have in common.
+      def likeness(old, new)
+        return 0 if old.name.nil? || new.name.nil?
+
+        (old.words & new.words).size.fdiv((old.words | new.words).size)
       end
 
       # Looks for the missing ones in other files. `arrivals` holds the examples
