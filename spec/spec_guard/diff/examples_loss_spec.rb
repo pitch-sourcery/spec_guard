@@ -88,6 +88,10 @@ RSpec.describe SpecGuard::Diff::Examples do
     "a case taken out of a loop that calls an asserting helper" =>
       ["def chk(n) = expect(n).to(eq(2))\nit(\"a\") { [1, 2].each { |z| chk z } }",
        "def chk(n) = expect(n).to(eq(2))\nit(\"a\") { [1].each { |z| chk z } }", "proof/weakened"],
+    "a case taken out of a loop with a block for the error it expects" =>
+      ["it(\"a\") { [1, 2].each { |z| expect { z }.to raise_error(IOError) do |e| expect(e).to eq 2 end } }",
+       "it(\"a\") { [1].each { |z| expect { z }.to raise_error(IOError) do |e| expect(e).to eq 2 end } }",
+       "proof/weakened"],
     "a loop inside it with nothing in it" =>
       ["it(\"a\") { for z in [1] do expect(z).to eq 2 end }", "it(\"a\") { for z in [] do expect(z).to eq 2 end }",
        "proof/weakened"],

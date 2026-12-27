@@ -47,12 +47,15 @@ module SpecGuard
               .map { |_, *pair| pair }
       end
 
-      # The share of their words that two examples have in common.
+      # The share of their words that two examples have in common. Their own names count
+      # as well as the whole, or two in a group with a long name would always be alike.
       def likeness(old, new)
         return 0 if old.name.nil? || new.name.nil?
 
-        (old.words & new.words).size.fdiv((old.words | new.words).size)
+        [share(old.words, new.words), share(old.all_words, new.all_words)].min
       end
+
+      def share(some, others) = (some & others).size.fdiv([(some | others).size, 1].max)
 
       # Looks for the missing ones in other files. `arrivals` holds the examples
       # that are new in their file, by digest. Each stands for one.

@@ -36,8 +36,12 @@ module SpecGuard
     private
 
     # A block given to a method of the example itself, such as `travel_to`, is
-    # taken to run once.
-    def times(node) = node.receiver.nil? || Certain::CALLERS.include?(node.name) ? 1 : @lists.size(node)
+    # taken to run once, and so is one for the error in `to raise_error do |error|`.
+    def times(node)
+      return 1 if node.receiver.nil? || Certain::CALLERS.include?(node.name) || VERBS.include?(node.name.to_s)
+
+      @lists.size(node)
+    end
 
     def repeated(times)
       outside = @times

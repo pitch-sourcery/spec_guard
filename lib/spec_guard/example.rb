@@ -32,9 +32,12 @@ module SpecGuard
     # Its name, or its code when it has none.
     def title = name || @call.code
 
-    # The words in its name and in the groups around it. The outermost group is left
-    # out, because most examples in a file share it.
-    def words = @words ||= [*place.drop(1), name].join(" ").downcase.scan(/[[:alnum:]]+/).to_set
+    # The words in its name.
+    def words = @words ||= words_of([name])
+
+    # The same, with those in the groups around it. The outermost group is left out,
+    # because most examples in a file share it.
+    def all_words = @all_words ||= words_of([*place.drop(1), name])
 
     def guarded? = references.any? || @setting == true
 
@@ -127,6 +130,8 @@ module SpecGuard
     def left_out? = [*@groups, @call].map(&:left_out).inject(:merge).value?(true)
 
     def repeats = @repeats ||= Repeats.of(@call.block, @lists, helpers.map { |name| name.delete_prefix(".") })
+
+    def words_of(names) = names.join(" ").downcase.scan(/[[:alnum:]]+/).to_set
 
     # The names in its own code.
     def uses = @uses ||= Names.in([@call.block])

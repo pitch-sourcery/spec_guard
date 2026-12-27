@@ -76,6 +76,14 @@ RSpec.describe SpecGuard::Diff::Matching do
       )
     end
 
+    it "is not taken for another one only because both are in a group with a long name" do
+      group = ->(line) { "context(\"when the order was sent back to the shop last week\") { #{line} }" }
+      found = messages([group.call(example("refuses a refund", "expect(a).to be(1)"))],
+                       [group.call(example("shows a title", "expect(b).to be(1)"))])
+
+      expect(found.map(&:first)).to eq(["proof/removed"])
+    end
+
     it "is matched with the name most like its own, wherever that stands" do
       found = messages([example("takes an order that is confirmed", "expect(a).to be(1); expect(b).to be(2)"),
                         example("refuses an order with no draft", "expect(c).to be(3)")],
