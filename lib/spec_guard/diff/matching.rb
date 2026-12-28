@@ -7,7 +7,9 @@ module SpecGuard
     module Matching
       # How to tell, surest first: the same code, then the same name, then the same
       # body under a new name. A one-liner has no name, so it is known by its group.
-      TRAITS = [%i[digest place], %i[digest], %i[name place], %i[name], %i[body], %i[nameless_place]].freeze
+      # The first tells two apart that differ only in a word that the change replaced.
+      TRAITS = [%i[exact place], %i[digest place], %i[digest], %i[known_name place], %i[known_name], %i[body],
+                %i[nameless_place]].freeze
 
       # Two examples whose names share more of their words than this are taken for one
       # that was reworded.

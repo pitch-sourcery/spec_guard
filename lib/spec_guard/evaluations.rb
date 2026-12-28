@@ -8,9 +8,11 @@ module SpecGuard
       @capability = capability
     end
 
-    # The clauses whose list differs from the tags, each with its new list.
+    # The clauses whose list differs from the tags, each with its new list. One that
+    # has ended lists nothing: `supersede` and `retire` see to that, but a doc edited by
+    # hand can keep its old list.
     def changes
-      @capability.active_clauses.to_h { |clause| [clause, files(clause)] }
+      @capability.clauses.to_h { |clause| [clause, clause.active? ? files(clause) : []] }
                  .reject { |clause, paths| paths == clause.evaluations }
     end
 

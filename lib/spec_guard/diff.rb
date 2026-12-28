@@ -27,15 +27,17 @@ module SpecGuard
       baseline = Baseline.new(@project, git.base(@base), git: git)
       # Turning the setting off must not hide what it covered.
       @all = @project.config.all || baseline.config.all if @all.nil?
-      findings = baseline.open { |before| compare(before) }
+      findings = baseline.open { |before, renames| compare(before, renames) }
       Result.new(findings: findings, base: baseline.commit, all: @all, capabilities: @project.capabilities.size)
     end
 
     private
 
-    def compare(before)
+    def compare(before, renames)
       ensure_examples!(before)
-      Finding.sort(Docs.new(before, @project).findings + Examples.new(before, @project).findings(all: @all))
+      after = Project.new(@project.root, config: @project.config, vocabulary: renames.vocabulary)
+      Finding.sort(Docs.new(before, after, renames).findings +
+                   Examples.new(before, after, renames).findings(all: @all))
     end
 
     # A quiet run must mean that something was compared.

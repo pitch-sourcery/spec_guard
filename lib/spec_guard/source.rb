@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "vocabulary"
 
 module SpecGuard
   # A Ruby file that can be compared piece by piece. Two pieces are equal when
   # they hold the same tokens in the same statements, so comments, blank lines,
-  # line breaks and indentation make no difference.
+  # line breaks and indentation make no difference. Nor do the words that a change
+  # replaced, except in the `exact` text.
   class Source
     NOISE = %i[COMMENT EMBDOC_BEGIN EMBDOC_LINE EMBDOC_END NEWLINE IGNORED_NEWLINE SEMICOLON EOF
                WORDS_SEP_IMPLICIT].freeze
@@ -29,8 +31,9 @@ module SpecGuard
 
     attr_reader :root, :error_line
 
-    def initialize(source)
+    def initialize(source, vocabulary: Vocabulary.none)
       @source = source.b
+      @vocabulary = vocabulary
       parsed = Prism.parse(source)
       @error_line = parsed.errors.first&.location&.start_line
       @root = parsed.value
@@ -38,16 +41,19 @@ module SpecGuard
 
     def valid? = error_line.nil?
 
-    # The tokens of a whole node.
-    def text(node) = between(node.location.start_offset, node.location.end_offset, node.location.start_line)
+    # The tokens of a node. Of a block, those after its `do` or `{` and before its
+    # `end` or `}`, so that both ways to write one are equal.
+    def text(node) = @vocabulary.canonical(exact(node))
 
-    # The tokens in a block after its `do` or `{`, without the closing `end` or
-    # `}`, so that both ways to write a block are equal.
-    def inside(block)
-      return text(block) unless block.is_a?(Prism::BlockNode)
+    def exact(node)
+      if node.is_a?(Prism::BlockNode)
+        return between(node.opening_loc.end_offset, node.closing_loc.start_offset, node.location.start_line)
+      end
 
-      between(block.opening_loc.end_offset, block.closing_loc.start_offset, block.location.start_line)
+      between(node.location.start_offset, node.location.end_offset, node.location.start_line)
     end
+
+    private
 
     def between(from, to, line)
       indent = lines[line - 1].to_s[/\A[ \t]*/]
@@ -62,8 +68,6 @@ module SpecGuard
       end
       words.join(" ")
     end
-
-    private
 
     def lines = @lines ||= @source.lines
 

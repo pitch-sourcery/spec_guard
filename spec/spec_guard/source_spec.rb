@@ -32,6 +32,6 @@ RSpec.describe SpecGuard::Source do
     one = described_class.new("a(<<~X) { b }\n  one\nX\n")
     other = described_class.new("a(<<~X) { c }\n  one\nX\n")
 
-    expect([one, other].map { |source| source.inside(source.root.statements.body.first.block) }.uniq.size).to eq(2)
+    expect([one, other].map { |source| source.text(source.root.statements.body.first.block) }.uniq.size).to eq(2)
   end
 end

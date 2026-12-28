@@ -71,6 +71,7 @@ spec_guard sync
 - **A proof got smaller** (`proof/removed`, `proof/weakened`, `proof/skipped`, `proof/unused`, `setup/weakened`, `evaluation/dropped`, `evaluation/relayered`): yours. Restore it, unless the user asked for it or you can name the example that replaces it. When a notice says that an example "is now" another one, check that the new one still proves the same.
 - **A promise moved** (`intent/rewritten`, `intent/vanished`, `doc/removed`, `intent/revived`, `status/downgraded`, `history/rewritten`): the user's. Stop and show it. A history entry does not excuse it.
 - **Expected in planned work** (`intent/deactivated`, `proof/changed`, `setup/changed`, `evaluation/moved`, `status/closed-out`): check it against what was asked, and report it.
+- **A new name** (`spec/renamed`): a word was replaced, and nothing else changed in the files it lists. Confirm that the change was meant to be only a rename, and report it.
 - **`setup/…`** is about a `let`, a hook or a helper that guarded examples in the same file use. Check that each of them can still fail for the same reason. A change in another file is not reported, so read those yourself.
 - **`spec/invalid`:** the file is not valid Ruby. Fix it and run `diff` again.
 - **`spec/focused`:** take the focus off again. With it, RSpec may run nothing else.

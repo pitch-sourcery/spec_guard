@@ -13,7 +13,8 @@ module SpecGuard
 
     # `groups` are the groups around the call, outermost first. `uses` finds what
     # runs the shared group around it, and `lists` knows the size of those in the file.
-    def initialize(path:, source:, call:, groups:, references:, setup:, uses:, lists:)
+    # Two that differ only in the words of the `vocabulary` are equal.
+    def initialize(path:, source:, call:, groups:, references:, setup:, uses:, lists:, vocabulary:)
       @path = path
       @source = source
       @call = call
@@ -22,6 +23,7 @@ module SpecGuard
       @scoped = setup
       @shared_uses = uses
       @lists = lists
+      @vocabulary = vocabulary
       @setting = [call, *groups.reverse].map(&:guard).find { |guard| !guard.nil? }
     end
 
@@ -32,17 +34,23 @@ module SpecGuard
     # Its name, or its code when it has none.
     def title = name || @call.code
 
+    # What it is known by.
+    def known_name = @known_name ||= @vocabulary.canonical(name)
+
     # The words in its name.
-    def words = @words ||= words_of([name])
+    def words = @words ||= words_of([known_name])
 
     # The same, with those in the groups around it. The outermost group is left out,
     # because most examples in a file share it.
-    def all_words = @all_words ||= words_of([*place.drop(1), name])
+    def all_words = @all_words ||= words_of([*place.drop(1), known_name])
 
     def guarded? = references.any? || @setting == true
 
-    # The descriptions of the groups around it.
-    def place = @place ||= @groups.map(&:description)
+    # The groups around it, by what they are known by.
+    def place = @place ||= @groups.map { |group| @vocabulary.canonical(group.description) }
+
+    # The description of the nearest one.
+    def group_name = @groups.last&.description
 
     # Where it is, for an example with no name to know it by.
     def nameless_place = name.nil? ? place : nil
@@ -107,6 +115,9 @@ module SpecGuard
     # How often every one of its assertions runs, or nil when that is not known.
     def rounds = (repeats.min unless repeats.include?(nil))
 
+    # How often the assertions in its setup run, as far as that is known.
+    def setup_checks = @scoped.checks
+
     # Changes when what the example does changes. Its tags do not count.
     def digest
       @digest ||= Digest::SHA256.hexdigest([*@call.untagged_arguments.map { |node| @source.text(node) },
@@ -114,7 +125,10 @@ module SpecGuard
     end
 
     # The same without the description.
-    def body = @body ||= Digest::SHA256.hexdigest(@call.block ? @source.inside(@call.block) : "")
+    def body = @body ||= Digest::SHA256.hexdigest(@call.block ? @source.text(@call.block) : "")
+
+    # What the digest is made of, with the words as they are written.
+    def exact = @exact ||= [*@call.untagged_arguments, *@call.block].map { |node| @source.exact(node) }.join("\n")
 
     # The definitions in the file that it depends on.
     def setup = @setup ||= own_setup + @shared_uses.definitions(self)

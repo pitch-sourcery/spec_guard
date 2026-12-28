@@ -20,8 +20,9 @@ module SpecGuard
     # - `growth`: another one of it loses nothing.
     # - `apart`: it is in a class, where `skip` is not the one of RSpec.
     # - `inner`: the definitions that are part of it.
+    # - `counter`: counts how often its assertions run.
     def initialize(source:, label:, node:, parts:, names: [], always: false, body: nil, idle: false, runs: true,
-                   cases: 1, growth: false, apart: false, inner: [])
+                   cases: 1, growth: false, apart: false, inner: [], counter: nil)
       @source = source
       @label = label
       @node = node
@@ -35,6 +36,7 @@ module SpecGuard
       @growth = growth
       @apart = apart
       @inner = inner
+      @counter = counter
     end
 
     def always? = @always
@@ -54,9 +56,19 @@ module SpecGuard
 
     def column = @node.location.start_column + 1
 
-    def text = @text ||= [*@parts.map { |part| text_of(part) }, cases, *@inner.map(&:text)].join("\n")
+    def text = @text ||= [*@parts.map { |part| @source.text(part) }, cases, checks, *@inner.map(&:text)].join("\n")
+
+    # The same with the words as they are written.
+    def exact = @exact ||= [*@parts.map { |part| @source.exact(part) }, *@inner.map(&:exact)].join("\n")
 
     def assertions = @assertions ||= @idle ? 0 : @parts.sum { |part| AssertionCounter.count(part) }
+
+    # How often its assertions run, or nil when that is not known.
+    def checks
+      return @checks if defined?(@checks)
+
+      @checks = @idle || @counter.nil? ? 0 : @counter.of(@parts)
+    end
 
     # What it depends on in turn.
     def uses = @uses ||= Names.in(@parts).uniq
@@ -66,9 +78,5 @@ module SpecGuard
 
     # The `skip` and `pending` in its body.
     def skips = @skips ||= @apart ? [] : Names.in([@body]) & Names::STOPS
-
-    private
-
-    def text_of(part) = part.is_a?(Prism::BlockNode) ? @source.inside(part) : @source.text(part)
   end
 end

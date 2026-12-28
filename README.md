@@ -69,6 +69,8 @@ spec/models/order_spec.rb
   4:3   N  `let(:account)` changed: 12 guarded examples depend on it   [setup/changed]
 ```
 
+When a change gives something a new name, `diff` learns it from the spec files that were renamed: `brief_spec.rb` that became `proposal_spec.rb` says that "brief" is now "proposal". Examples in which nothing else changed are in one notice (`spec/renamed`), with the files to look at. It asks git which files were renamed, so `git add` the new ones first.
+
 The tag is ordinary RSpec metadata, so `rspec --tag guard` runs just those examples.
 
 ## 3. Write down what your app promises
@@ -210,7 +212,7 @@ From step 3 on, run both. `check` stays green when a clause goes from two proofs
 | `retire CLAUSE` | Withdraw a clause, keeping it on record |
 | `reword CLAUSE TEXT` | Change a clause that is not merged yet |
 | `remove CLAUSE` | Take out a clause that is not merged yet |
-| `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags |
+| `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags, and empty that of a clause that has ended |
 | `status CAPABILITY STATUS` | Set the status of a capability |
 | `history CAPABILITY TEXT` | Add an entry to a capability's history |
 

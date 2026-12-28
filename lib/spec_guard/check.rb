@@ -66,7 +66,20 @@ module SpecGuard
         capability.active_clauses.flat_map do |clause|
           (clause.evaluations.empty? ? unproven(capability, clause) : evaluations(capability, clause)) +
             (capability.built? ? idle(capability, clause) : [])
+        end + ended(capability)
+    end
+
+    # A clause that has ended owes no proof, but its list must not name what is gone.
+    def ended(capability)
+      return [] if capability.status == "deprecated"
+
+      capability.clauses.reject(&:active?).flat_map do |clause|
+        clause.evaluations.reject { |path| File.exist?(@project.path(path)) }.map do |path|
+          report(:error, capability, "evaluation/missing-file",
+                 "#{clause.id} is #{clause.ended} and still names #{path}, which does not exist: run `spec_guard sync`",
+                 clause.line)
         end
+      end
     end
 
     # Plans are optional. `require_plan` turns on the checks for a team that

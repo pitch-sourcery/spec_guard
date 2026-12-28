@@ -4,6 +4,7 @@ require_relative "source"
 require_relative "rspec_call"
 require_relative "example"
 require_relative "example_reader"
+require_relative "checks"
 require_relative "shared_uses"
 
 module SpecGuard
@@ -19,10 +20,11 @@ module SpecGuard
 
     attr_reader :path, :examples, :tags, :findings, :calls, :content
 
-    def initialize(path, content)
+    def initialize(path, content, vocabulary: Vocabulary.none)
       @path = path
       @content = content
-      @source = Source.new(content)
+      @vocabulary = vocabulary
+      @source = Source.new(content, vocabulary: vocabulary)
       @examples = []
       @tags = []
       @findings = []
@@ -56,7 +58,7 @@ module SpecGuard
       setup = Setup.new([call.node], [@source.root, *scopes].reverse.map { |around| scope(around) },
                         shared: groups.any?(&:shared?))
       @examples << Example.new(path: path, source: @source, call: call, groups: groups, references: references,
-                               setup: setup, uses: @shared_uses, lists: @lists)
+                               setup: setup, uses: @shared_uses, lists: @lists, vocabulary: @vocabulary)
     end
 
     def scope(around) = @scopes[around] ||= Setup::Scope.new(around, definitions(around))
@@ -70,8 +72,11 @@ module SpecGuard
     end
 
     def directly_in(node)
-      DefinitionReader.read(@source, node, macros: macros, shared: ->(call) { merged(@index.shared_group(call)) })
+      DefinitionReader.read(@source, node, macros: macros, checks: checks,
+                                           shared: ->(call) { merged(@index.shared_group(call)) })
     end
+
+    def checks = @checks ||= Checks.new(@lists, @index)
 
     # What a shared group defines, or nil without one. One that runs itself adds
     # nothing more.

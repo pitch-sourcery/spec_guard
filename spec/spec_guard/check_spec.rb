@@ -315,6 +315,54 @@ RSpec.describe SpecGuard::Check do
     expect(codes).to eq(["tag/unresolved"])
   end
 
+  describe "a clause that has ended and still lists a file" do
+    def ended(status: "built") = capability("comment_threads", <<~DOC)
+      ---
+      status: #{status}
+      intent:
+        - id: I1
+          clause: Threads never nest deeper than 3 levels.
+          evaluations:
+            - spec/models/comment_spec.rb
+          retired_on: 2026-09-18
+        - id: I2
+          clause: A reader can reply at any depth.
+          evaluations:
+            - spec/system/comment_threads_spec.rb
+      ---
+      # Comment threads
+
+      ## History
+
+      - 2026-09-19 — built.
+    DOC
+
+    before do
+      write "spec/system/comment_threads_spec.rb",
+            'it("replies", intent: "comment_threads#I2") { expect(page).to have_text("Reply") }'
+    end
+
+    it "fails when the file is gone, until sync takes it out" do
+      ended
+
+      expect(codes).to eq(["evaluation/missing-file"])
+
+      _, output = spec_guard("sync")
+
+      expect(output).to include("comment_threads#I1: - spec/models/comment_spec.rb")
+      expect(codes).to be_empty
+    end
+
+    it "passes when the file is there, or when the capability is deprecated" do
+      ended(status: "deprecated")
+      expect(codes).not_to include("evaluation/missing-file")
+
+      ended
+      write "spec/models/comment_spec.rb", "RSpec.describe(Comment) { }"
+      expect(codes).to be_empty
+    end
+  end
+
   it "fails a tag naming a superseded clause" do
     capability "comment_threads", <<~DOC
       ---

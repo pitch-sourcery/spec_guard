@@ -101,6 +101,18 @@ RSpec.describe SpecGuard::Diff::Examples do
     "a case lost from the loop around it, for one more assertion" =>
       ["[1, 2].each { |z| #{test} }", "[1].each { |z| it(\"a\") { expect(1).to eq 2; expect(2).to eq 1 } }",
        "setup/weakened"],
+    "a case taken out of a loop in a helper" =>
+      ["def all = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { all }",
+       "def all = [1].each { |z| expect(z).to eq 2 }\nit(\"a\") { all }", "setup/weakened"],
+    "a case taken out of a loop in a hook" =>
+      ["after { [1, 2].each { |z| expect(z).to eq 2 } }\nit(\"a\") { 1 }",
+       "after { [1].each { |z| expect(z).to eq 2 } }\nit(\"a\") { 1 }", "setup/weakened"],
+    "a case taken out of a loop in a helper that calls another one" =>
+      ["def chk(n) = expect(n).to(eq(2))\ndef all = [1, 2].each { |z| chk z }\nit(\"a\") { all }",
+       "def chk(n) = expect(n).to(eq(2))\ndef all = [1].each { |z| chk z }\nit(\"a\") { all }", "setup/weakened"],
+    "one of two calls in a helper" =>
+      ["def chk(n) = expect(n).to(eq(2))\ndef all = [chk(1), chk(2)]\nit(\"a\") { all }",
+       "def chk(n) = expect(n).to(eq(2))\ndef all = [chk(1)]\nit(\"a\") { all }", "setup/weakened"],
     "a bare `next` before it" => [test, "next\n#{test}", "proof/removed"]
   }.each do |what, (before, after, code)|
     it "reports #{what}, tagged or not" do
@@ -157,6 +169,17 @@ RSpec.describe SpecGuard::Diff::Examples do
     expect(codes(from, group(body, opening: 'RSpec.describe Order, if: ENV["X"] do'))).to eq(["setup/weakened"])
   end
 
+  it "names the helper or the hook that lost a case, also when its list has a name" do
+    before = group("ALL = [1, 2, 3].freeze\ndef refuse = ALL.each { |z| expect(z).to eq 2 }\nit(\"a\") { refuse }")
+    init_repository
+    write "spec/t_spec.rb", before
+    commit
+    write "spec/t_spec.rb", before.sub(", 3]", "]")
+
+    expect(SpecGuard::Diff.new(project, all: true).call.findings.map(&:message))
+      .to eq(["the method `refuse` runs its assertions 2 times, not 3 as before: 1 example depends on it"])
+  end
+
   it "covers an example whose clause is not written anywhere" do
     from = 'it("a", guard: "orders#I1") { expect(1).to eq 1 }'
 
@@ -186,6 +209,22 @@ RSpec.describe SpecGuard::Diff::Examples do
     "one loop split in two" => ["[1, 2].each #{block}", "[1].each #{block}\n[2].each #{block}"],
     "two calls put in a loop" => ["def self.adds(z) = #{test}\nadds 1\nadds 2",
                                   "def self.adds(z) = #{test}\n[1, 2].each { |z| adds z }"],
+    "a loop that moved from a helper to the example" =>
+      ["def chk = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { chk }",
+       "def chk(z) = expect(z).to eq(2)\nit(\"a\") { [1, 2].each { |z| chk z } }"],
+    "a loop in a helper split over two" =>
+      ["def one = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { one }",
+       "def one = [1].each { |z| expect(z).to eq 2 }\ndef two = [2].each { |z| expect(z).to eq 2 }\n" \
+       "it(\"a\") { one; two }"],
+    "one more case for a loop in a helper" =>
+      ["def chk = [1].each { |z| expect(z).to eq 2 }\nit(\"a\") { chk }",
+       "def chk = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { chk }"],
+    "a loop in a helper over a list that is not known" =>
+      ["def chk = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { chk }",
+       "def chk = All::ROWS.each { |z| expect(z).to eq 2 }\nit(\"a\") { chk }"],
+    "a case taken out of a loop in a helper that nothing calls" =>
+      ["def chk = [1, 2].each { |z| expect(z).to eq 2 }\n#{test}",
+       "def chk = [1].each { |z| expect(z).to eq 2 }\n#{test}"],
     "a loop put inside it" => ["[1, 2].each { |z| it(\"a\") { expect(z).to eq 2 } }",
                                "it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }"],
     "a loop taken out of it" => ["it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 } }",

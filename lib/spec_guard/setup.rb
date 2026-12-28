@@ -59,12 +59,10 @@ module SpecGuard
     end
 
     # The assertions in the setup. A method that nothing calls adds none.
-    def assertions
-      @assertions ||= begin
-        used = reached(uses + running.flat_map(&:uses), &:uses)
-        definitions.select { |found| !found.method? || used.intersect?(found.names) }.sum(&:assertions)
-      end
-    end
+    def assertions = @assertions ||= used.sum(&:assertions)
+
+    # How often they run, as far as that is known.
+    def checks = @checks ||= used.filter_map(&:checks).sum
 
     # Whether the example is always skipped. `names` is what its own code always uses.
     def skips?(names)
@@ -92,6 +90,11 @@ module SpecGuard
     private
 
     def uses = @uses ||= Names.in(@nodes)
+
+    def used
+      names = reached(uses + running.flat_map(&:uses), &:uses)
+      definitions.select { |found| !found.method? || names.intersect?(found.names) }
+    end
 
     def certain(found) = @shared && (found.value? || found.method?) ? [] : found.certain
 

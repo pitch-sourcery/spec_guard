@@ -9,9 +9,14 @@ module SpecGuard
     FOCUS = /\b#{Regexp.union(RspecCall::FOCUSED)}\b/
     TAGGED = /\b(?:guard|intent)\b/
 
-    def initialize(root, directory)
+    # `paths` gives the new path of each file that a later change renamed. It is known
+    # here by that one.
+    def initialize(root, directory, paths: {}, vocabulary: Vocabulary.none)
       @root = root
       @directory = directory
+      @renamed = paths
+      @origins = paths.invert
+      @vocabulary = vocabulary
       @files = {}
       @included = Hash.new { |included, name| included[name] = included?(name, Set.new) }
     end
@@ -50,7 +55,7 @@ module SpecGuard
     # nil when the file does not exist.
     def file(relative)
       @files.fetch(relative) do
-        @files[relative] = (SpecFile.new(relative, read(relative)) if File.file?(File.join(@root, relative)))
+        @files[relative] = (SpecFile.new(relative, read(relative), vocabulary: @vocabulary) if exist?(relative))
       end
     rescue SystemStackError
       raise Error, "#{relative} is nested too deeply to read"
@@ -93,9 +98,16 @@ module SpecGuard
 
     def list(pattern)
       Dir.glob(pattern, base: File.join(@root, @directory)).map { |name| File.join(@directory, name) }
-         .select { |path| File.file?(File.join(@root, path)) }
+         .select { |path| File.file?(File.join(@root, path)) }.map { |path| @renamed.fetch(path, path) }
     end
 
-    def read(path) = File.read(File.join(@root, path), encoding: "UTF-8")
+    # An old path stands for nothing any more, unless another file took it.
+    def exist?(path)
+      (@origins.key?(path) || !@renamed.key?(path)) && File.file?(File.join(@root, origin(path)))
+    end
+
+    def read(path) = File.read(File.join(@root, origin(path)), encoding: "UTF-8")
+
+    def origin(path) = @origins.fetch(path, path)
   end
 end

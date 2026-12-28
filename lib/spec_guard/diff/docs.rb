@@ -12,9 +12,10 @@ module SpecGuard
       # From here on people rely on the wording of a clause.
       AGREED = %w[planned built amending deprecated].freeze
 
-      def initialize(before, after)
+      def initialize(before, after, renames)
         @before = before
         @after = after
+        @renames = renames
       end
 
       def findings
@@ -124,8 +125,9 @@ module SpecGuard
       end
 
       def evaluations(now, old, new)
-        dropped = old.evaluations - new.evaluations
-        added = new.evaluations - old.evaluations
+        was = old.evaluations.map { |path| new.evaluations.include?(path) ? path : @renames.path(path) }
+        dropped = was - new.evaluations
+        added = new.evaluations - was
         return if dropped.empty?
 
         if added.empty?

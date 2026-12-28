@@ -31,14 +31,16 @@ module SpecGuard
     # `macros` holds the methods of the file. The value is true for one that only
     # defines examples, so that another call of it is only growth. `shared` gives the
     # definitions of the shared group that a call names, or nil when it is not here.
-    def self.read(source, node, macros: {}, shared: ->(_call) {})
-      reader = new(source, macros, shared)
+    # `checks` counts how often the assertions in a definition run.
+    def self.read(source, node, macros: {}, shared: ->(_call) {}, checks: nil)
+      reader = new(source, macros, shared, checks)
       node&.accept(reader)
       reader.definitions
     end
 
-    def initialize(source, macros, shared)
+    def initialize(source, macros, shared, checks)
       super()
+      @checks = checks
       @shared = shared
       @macros = macros
       @source = source
@@ -205,7 +207,7 @@ module SpecGuard
     end
 
     def add(label, node, parts, **)
-      @definitions << Definition.new(source: @source, label: label, node: node, parts: parts, **)
+      @definitions << Definition.new(source: @source, label: label, node: node, parts: parts, counter: @checks, **)
     end
   end
 end

@@ -116,8 +116,9 @@ module SpecGuard
       ["Added to the history of #{name}"]
     end
 
-    # Writes the `evaluations:` of every active clause from the tags. It never
-    # removes the last proof of a clause: that is for `check` to report.
+    # Writes the `evaluations:` of every active clause from the tags, and takes out
+    # that of one that has ended. It never removes the last proof of an active clause:
+    # that is for `check` to report.
     def sync(name = nil)
       capabilities = name ? [find(name)] : @project.capabilities
       messages = capabilities.flat_map { |capability| sync_one(capability) }
@@ -131,14 +132,17 @@ module SpecGuard
       return ["#{capability.path}:#{fault.line} was left alone: #{fault.message}"] if fault
 
       evaluations = evaluations(capability)
-      # A draft can lose a planned case. After that, a proof must not go unnoticed.
-      lost, changes = evaluations.changes.partition { |_, paths| paths.empty? && !capability.draft? }.map(&:to_h)
+      lost, changes = evaluations.changes.partition { |clause, paths| paths.empty? && owed?(capability, clause) }
+                                 .map(&:to_h)
       edit(capability) { |document| write_evaluations(document, changes) } if changes.any?
       evaluations.describe(changes) +
         lost.keys.map { |clause| "#{capability.reference(clause)}: no example is tagged, so its list was left alone" }
     rescue Error => e
       ["#{capability.path} was left alone: #{e.message}"]
     end
+
+    # A draft can lose a planned case. After that, a proof must not go unnoticed.
+    def owed?(capability, clause) = clause.active? && !capability.draft?
 
     def evaluations(capability) = Evaluations.new(@project.suite, capability)
 
