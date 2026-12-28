@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 require "digest"
-require_relative "assertion_counter"
-require_relative "repeats"
+require_relative "assertions"
 require_relative "setup"
 
 module SpecGuard
@@ -12,9 +11,9 @@ module SpecGuard
     attr_reader :path, :references
 
     # `groups` are the groups around the call, outermost first. `uses` finds what
-    # runs the shared group around it, and `lists` knows the size of those in the file.
+    # runs the shared group around it, and `asserts` holds the Assertions of the file.
     # Two that differ only in the words of the `vocabulary` are equal.
-    def initialize(path:, source:, call:, groups:, references:, setup:, uses:, lists:, vocabulary:)
+    def initialize(path:, source:, call:, groups:, references:, setup:, uses:, asserts:, vocabulary:)
       @path = path
       @source = source
       @call = call
@@ -22,7 +21,7 @@ module SpecGuard
       @references = references.uniq
       @scoped = setup
       @shared_uses = uses
-      @lists = lists
+      @asserts = asserts
       @vocabulary = vocabulary
       @setting = [call, *groups.reverse].map(&:guard).find { |guard| !guard.nil? }
     end
@@ -98,25 +97,28 @@ module SpecGuard
     # Whether it stands for the examples of a shared group.
     def inclusion? = @call.inclusion?
 
-    # Its own, and those in the setup it uses. The first one in a method it calls
-    # is counted as its own.
-    def assertions = own_assertions + @scoped.assertions - helpers.map { |name| name.delete_prefix(".") }.uniq.size
+    # Its own, and those in the setup it uses.
+    def assertions = @assertions ||= own_assertions + @scoped.asserted(loops: false).sum(&:total)
 
-    # Each call of a method that asserts counts as one.
-    def own_assertions
-      @own_assertions ||= AssertionCounter.count(@call.block) + uses.count { |name| helpers.include?(name) } +
-                          (@call.inclusion? ? 1 : 0)
-    end
+    # A call of a method in the file counts for what that asserts. One that asserts less
+    # than it did for the example `before` counts as it did then: that loss is not here.
+    def own_assertions(before = nil) = own(before, loops: false).total
 
-    # How often its assertions run in all, counting the loops in its own code, or nil
-    # when that is not known.
-    def checks = (repeats.sum unless repeats.include?(nil))
+    # How often its own assertions run, counting the loops in its code.
+    def checks(before = nil) = own(before, loops: true)
+
+    # The same, with those in the setup it uses.
+    def all_checks = @all_checks ||= checks + Runs.sum(@scoped.asserted(loops: true))
 
     # How often every one of its assertions runs, or nil when that is not known.
-    def rounds = (repeats.min unless repeats.include?(nil))
+    def rounds
+      helpers = helpers(loops: true)
+      runs = asserted(->(name) { Runs.once if helpers[name] }, loops: true)
+      runs.map(&:total).min if runs.all?(&:known?)
+    end
 
-    # How often the assertions in its setup run, as far as that is known.
-    def setup_checks = @scoped.checks
+    # What the methods assert that it can call.
+    def helpers(loops:) = @scoped.helpers(loops: loops)
 
     # Changes when what the example does changes. Its tags do not count.
     def digest
@@ -143,16 +145,23 @@ module SpecGuard
 
     def left_out? = [*@groups, @call].map(&:left_out).inject(:merge).value?(true)
 
-    def repeats = @repeats ||= Repeats.of(@call.block, @lists, helpers.map { |name| name.delete_prefix(".") })
+    def own(before, loops:)
+      helpers = helpers(loops: loops)
+      helpers = helpers.since(before.helpers(loops: loops)) if before
+      Runs.sum(asserted(helpers, loops: loops))
+    end
+
+    # One Runs for each assertion in its own code. A shared group counts as one.
+    def asserted(helpers, loops:)
+      @asserts.in(code, helpers, loops: loops) + (@call.inclusion? ? [Runs.once] : [])
+    end
+
+    # What runs as part of it.
+    def code = inclusion? ? RspecCall.parts(node) - [node.receiver, node.arguments] : [@call.block].compact
 
     def words_of(names) = names.join(" ").downcase.scan(/[[:alnum:]]+/).to_set
 
     # The names in its own code.
-    def uses = @uses ||= Names.in([@call.block])
-
-    # The methods it calls that assert something.
-    def helpers
-      @helpers ||= uses & own_setup.select { |found| found.method? && found.assertions.positive? }.flat_map(&:names)
-    end
+    def uses = @uses ||= Names.in(code)
   end
 end

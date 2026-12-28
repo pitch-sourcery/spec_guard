@@ -9,8 +9,8 @@ module SpecGuard
       Change = Data.define(:label, :was, :now, :path) do
         def lost_assertions = was.sum(&:assertions) - now.sum(&:assertions)
 
-        # How often its assertions ran and run, or nil when that is not known.
-        def checks = [was, now].map { |list| list.map(&:checks).then { |checks| checks.sum if checks.all? } }
+        # How often its assertions ran and run.
+        def checks = [was, now].map { |list| Runs.sum(list.map(&:checks)) }
 
         # How many cases it ran and runs, or nil when that is not known.
         def cases = [was, now].map { |list| list.map(&:cases).then { |cases| cases.inject(1, :*) if cases.all? } }
@@ -106,17 +106,26 @@ module SpecGuard
       # What the example lost with the change, in words, or nil.
       def loss(change, old, new)
         lost = change.lost_assertions
-        return "lost #{Wording.count(lost, 'assertion')}" if lost.positive? && old.assertions > new.assertions
+        if lost.positive? && old.assertions > new.assertions && !call_gone?(change, old, new)
+          return "lost #{Wording.count(lost, 'assertion')}"
+        end
 
         # An example that is skipped now is reported itself.
         lost_run(change, old, new) unless old.skipped? || new.skipped?
+      end
+
+      # Whether the example only stopped calling a method. Then the loss is its own.
+      def call_gone?(change, old, new)
+        change.now.empty? && change.was.all?(&:method?) && old.digest != new.digest &&
+          new.own_assertions(old) < old.own_assertions
       end
 
       def lost_run(change, old, new)
         lost = lost_cases(change, old, new)
         return "lost #{Wording.count(lost, 'case')}" if lost.positive?
 
-        return fewer_checks(change) if fewer_checks?(change, old, new)
+        was, now = change.checks
+        return now.fewer(was) if fewer_checks?(change, old, new)
 
         "can now skip" if new.skips > old.skips && change.now.any? { |definition| new.skippable?(definition) }
       end
@@ -137,15 +146,7 @@ module SpecGuard
       # rest of the setup, and not in the example.
       def fewer_checks?(change, old, new)
         was, now = change.checks
-        return false unless change.kept? && was && now && was > now && old.setup_checks > new.setup_checks
-        return true if old.digest == new.digest
-
-        !old.checks.nil? && !new.checks.nil? && was * old.checks > now * new.checks
-      end
-
-      def fewer_checks(change)
-        was, now = change.checks
-        "runs its assertions #{Wording.count(now, 'time')}, not #{was} as before"
+        change.kept? && now.fewer_than?(was) && new.all_checks.fewer_than?(old.all_checks)
       end
 
       # Whether a loop that was around the example is now in it, around every assertion.

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "definition_reader"
+require_relative "helpers"
 
 module SpecGuard
   # The definitions one example depends on, in its own file. Names are looked up
@@ -58,11 +59,17 @@ module SpecGuard
       end
     end
 
-    # The assertions in the setup. A method that nothing calls adds none.
-    def assertions = @assertions ||= used.sum(&:assertions)
+    # What the methods assert that the example can call: as they are written, or as their
+    # loops run it.
+    def helpers(loops:)
+      @helpers ||= {}
+      @helpers[loops] ||= Helpers.new(definitions, loops: loops)
+    end
 
-    # How often they run, as far as that is known.
-    def checks = @checks ||= used.filter_map(&:checks).sum
+    # What runs for the example without a call of its own asserts, one Runs for each.
+    def asserted(loops:)
+      definitions.reject(&:method?).flat_map { |found| found.asserted(helpers(loops: loops), loops: loops) }
+    end
 
     # Whether the example is always skipped. `names` is what its own code always uses.
     def skips?(names)
@@ -90,11 +97,6 @@ module SpecGuard
     private
 
     def uses = @uses ||= Names.in(@nodes)
-
-    def used
-      names = reached(uses + running.flat_map(&:uses), &:uses)
-      definitions.select { |found| !found.method? || names.intersect?(found.names) }
-    end
 
     def certain(found) = @shared && (found.value? || found.method?) ? [] : found.certain
 

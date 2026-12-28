@@ -79,6 +79,22 @@ module SpecGuard
 
     def self.in?(node) = Finder.new.tap { |finder| node.accept(finder) }.found || false
 
+    # The statements that hold the examples written in the block of a call that runs a
+    # shared group. Each of those is read on its own, so it is no part of the call.
+    def self.examples_in(node)
+      return [] unless Inclusion.call?(node) && node.block.is_a?(Prism::BlockNode)
+
+      node.block.body.is_a?(Prism::StatementsNode) ? node.block.body.body.select { |statement| in?(statement) } : []
+    end
+
+    # What is in a call, without those.
+    def self.parts(node)
+      examples = examples_in(node)
+      return node.compact_child_nodes if examples.empty?
+
+      [node.receiver, node.arguments, node.block.parameters, *(node.block.body.body - examples)].compact
+    end
+
     # What a first argument says, or its source when that is only known at run time.
     def self.text_of(argument)
       case argument

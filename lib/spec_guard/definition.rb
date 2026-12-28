@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "prism"
-require_relative "assertion_counter"
 require_relative "certain"
 
 module SpecGuard
@@ -20,10 +19,11 @@ module SpecGuard
     # - `growth`: another one of it loses nothing.
     # - `apart`: it is in a class, where `skip` is not the one of RSpec.
     # - `inner`: the definitions that are part of it.
-    # - `counter`: counts how often its assertions run.
-    def initialize(source:, label:, node:, parts:, names: [], always: false, body: nil, idle: false, runs: true,
-                   cases: 1, growth: false, apart: false, inner: [], counter: nil)
+    # - `asserts`: the Assertions of the file.
+    def initialize(source:, asserts:, label:, node:, parts:, names: [], always: false, body: nil, idle: false,
+                   runs: true, cases: 1, growth: false, apart: false, inner: [])
       @source = source
+      @asserts = asserts
       @label = label
       @node = node
       @parts = parts.compact
@@ -36,7 +36,6 @@ module SpecGuard
       @growth = growth
       @apart = apart
       @inner = inner
-      @counter = counter
     end
 
     def always? = @always
@@ -61,14 +60,14 @@ module SpecGuard
     # The same with the words as they are written.
     def exact = @exact ||= [*@parts.map { |part| @source.exact(part) }, *@inner.map(&:exact)].join("\n")
 
-    def assertions = @assertions ||= @idle ? 0 : @parts.sum { |part| AssertionCounter.count(part) }
+    # The assertions written in it.
+    def assertions = @assertions ||= asserted({}, loops: false).size
 
-    # How often its assertions run, or nil when that is not known.
-    def checks
-      return @checks if defined?(@checks)
+    # How often its assertions run. Each call of a method that asserts counts as one.
+    def checks = @checks ||= Runs.sum(asserted(@asserts.helpers))
 
-      @checks = @idle || @counter.nil? ? 0 : @counter.of(@parts)
-    end
+    # One Runs for each assertion. A call of one of the `helpers` counts for what it asserts.
+    def asserted(helpers, loops: true) = @idle ? [] : @asserts.in(@parts, helpers, loops: loops)
 
     # What it depends on in turn.
     def uses = @uses ||= Names.in(@parts).uniq

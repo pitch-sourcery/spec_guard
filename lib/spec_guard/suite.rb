@@ -10,13 +10,13 @@ module SpecGuard
     TAGGED = /\b(?:guard|intent)\b/
 
     # `paths` gives the new path of each file that a later change renamed. It is known
-    # here by that one.
-    def initialize(root, directory, paths: {}, vocabulary: Vocabulary.none)
+    # here by that one. `assertions` names those that only this project has.
+    def initialize(root, directory, paths: {}, vocabulary: Vocabulary.none, assertions: [])
       @root = root
       @directory = directory
       @renamed = paths
       @origins = paths.invert
-      @vocabulary = vocabulary
+      @reading = { vocabulary: vocabulary, assertions: assertions }
       @files = {}
       @included = Hash.new { |included, name| included[name] = included?(name, Set.new) }
     end
@@ -55,7 +55,7 @@ module SpecGuard
     # nil when the file does not exist.
     def file(relative)
       @files.fetch(relative) do
-        @files[relative] = (SpecFile.new(relative, read(relative), vocabulary: @vocabulary) if exist?(relative))
+        @files[relative] = (SpecFile.new(relative, read(relative), **@reading) if exist?(relative))
       end
     rescue SystemStackError
       raise Error, "#{relative} is nested too deeply to read"

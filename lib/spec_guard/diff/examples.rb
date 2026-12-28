@@ -178,10 +178,10 @@ module SpecGuard
       def edited(old, new)
         return if old.unwritten?
         return ["proof/weakened", "is now empty"] if new.unwritten?
-        return ["proof/weakened", fewer_checks(old, new)] if fewer_checks?(old, new)
+        return ["proof/weakened", new.checks(old).fewer(old.checks)] if fewer_checks?(old, new)
         return if same_code?(old, new)
 
-        lost = [old.own_assertions - new.own_assertions, old.assertions - new.assertions].min
+        lost = [old.own_assertions - new.own_assertions(old), old.assertions - new.assertions].min
         return ["proof/weakened", "lost #{Wording.count(lost, 'assertion')}"] if lost.positive?
 
         ["proof/changed", "changed: confirm it can still fail for the same reason"]
@@ -195,15 +195,12 @@ module SpecGuard
       # Whether the loops in its own code run its assertions less often, and no loop
       # around it makes up for that. Lost assertions are counted apart.
       def fewer_checks?(old, new)
-        was, now = [old, new].map(&:checks)
-        return false if was.nil? || now.nil? || was <= now || new.own_assertions < old.own_assertions
+        was = old.checks
+        now = new.checks(old)
+        return false if !now.fewer_than?(was) || new.own_assertions(old) < old.own_assertions
         return new.cases.nil? == old.cases.nil? if old.cases.nil? || new.cases.nil?
 
-        was * old.cases > now * new.cases
-      end
-
-      def fewer_checks(old, new)
-        "runs its assertions #{Wording.count(new.checks, 'time')}, not #{old.checks} as before"
+        (now * new.cases).fewer_than?(was * old.cases)
       end
 
       def removed(old, subject)

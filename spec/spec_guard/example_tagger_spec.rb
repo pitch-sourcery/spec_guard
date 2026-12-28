@@ -63,6 +63,11 @@ RSpec.describe SpecGuard::ExampleTagger do
     expect { tag('it("a", guard: true) { x }', 1) }.to raise_error(SpecGuard::Error, /already tagged/)
   end
 
+  it "tags an example in the block of a shared group" do
+    expect(tag("it_behaves_like \"s\" do\n  it(\"a\") { x }\nend\n", 2, "orders#I2"))
+      .to eq("it_behaves_like \"s\" do\n  it(\"a\", guard: \"orders#I2\") { x }\nend\n")
+  end
+
   # RSpec reads the first argument as the description, so `it(guard: true)`
   # would run but `rspec --tag guard` would miss it.
   it "refuses a call that runs a shared group, which would get the tag as an argument" do

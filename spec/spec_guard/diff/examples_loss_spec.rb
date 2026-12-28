@@ -113,6 +113,42 @@ RSpec.describe SpecGuard::Diff::Examples do
     "one of two calls in a helper" =>
       ["def chk(n) = expect(n).to(eq(2))\ndef all = [chk(1), chk(2)]\nit(\"a\") { all }",
        "def chk(n) = expect(n).to(eq(2))\ndef all = [chk(1)]\nit(\"a\") { all }", "setup/weakened"],
+    "one of the assertions that a helper made" =>
+      ["def chk(n) = [expect(n).to(eq(2)), expect(-n).to(eq(2))]\nit(\"a\") { chk 1 }",
+       "def chk(n) = [expect(n).to(eq(2)), expect(-n).to(eq(2))]\nit(\"a\") { expect(1).to eq 2 }", "proof/weakened"],
+    "an assertion that a helper lost, once, when the example has another edit" =>
+      ["def chk(n) = [expect(n).to(eq(2)), expect(-n).to(eq(2))]\nit(\"a\") { chk 1 }",
+       "def chk(n) = [expect(n).to(eq(2))]\nit(\"a\") { chk 3 }", "setup/weakened"],
+    "a helper that is gone" =>
+      ["def chk = expect(1).to(eq(2))\nit(\"a\") { chk }", "it(\"a\") { chk }", "setup/weakened"],
+    "one of two calls of a helper that only calls another one" =>
+      ["def chk(n) = expect(n).to(eq(2))\ndef go = chk(1)\nit(\"a\") { go; go }",
+       "def chk(n) = expect(n).to(eq(2))\ndef go = chk(1)\nit(\"a\") { go }", "proof/weakened"],
+    "a case taken out of a loop next to one that is not known" =>
+      ["it(\"a\") { All::ROWS.each { |z| expect(z).to eq 2 }; [1, 2].each { |z| expect(z).to eq 2 } }",
+       "it(\"a\") { All::ROWS.each { |z| expect(z).to eq 2 }; [1].each { |z| expect(z).to eq 2 } }", "proof/weakened"],
+    "a case taken out of a loop with a block in it that may be one" =>
+      ["it(\"a\") { [1, 2].each { |z| I18n.with_locale(z) { expect(z).to eq 2 } } }",
+       "it(\"a\") { [1].each { |z| I18n.with_locale(z) { expect(z).to eq 2 } } }", "proof/weakened"],
+    "a case taken out of a loop in a hook, next to one that is not known" =>
+      ["after { All::ROWS.each { |z| expect(z).to eq 2 }; [1, 2].each { |z| expect(z).to eq 2 } }\nit(\"a\") { 1 }",
+       "after { All::ROWS.each { |z| expect(z).to eq 2 }; [1].each { |z| expect(z).to eq 2 } }\nit(\"a\") { 1 }",
+       "setup/weakened"],
+    "an expectation of Mocha" => ["it(\"a\") { Bank.expects(:pay).once; 1 }", "it(\"a\") { 1 }", "proof/weakened"],
+    "an assertion with a prefix" =>
+      ["it(\"a\") { sidekiq_assert_enqueued_jobs(1) { 1 } }", "it(\"a\") { 1 }", "proof/weakened"],
+    "one of two expectations of one variable" =>
+      ["it(\"a\") { e = expect { 1 }; e.to raise_error; e.to raise_error(IOError) }",
+       "it(\"a\") { e = expect { 1 }; e.to raise_error }", "proof/weakened"],
+    "an example in the block of a shared group" =>
+      ["it_behaves_like(\"s\") { #{test}; it(\"b\") { 1 } }", "it_behaves_like(\"s\") { it(\"b\") { 1 } }",
+       "proof/removed"],
+    "an assertion in the block of a shared group" =>
+      ["include_examples(\"s\") { #{test.sub(' }', '; expect(2).to eq 1 }')} }", "include_examples(\"s\") { #{test} }",
+       "proof/weakened"],
+    "a skip of an example in the block of a shared group" =>
+      ["it_behaves_like(\"s\") { #{test} }",
+       "it_behaves_like(\"s\") { #{test.sub('{ ', '{ skip if ENV["X"]; ')} }", "proof/skipped"],
     "a bare `next` before it" => [test, "next\n#{test}", "proof/removed"]
   }.each do |what, (before, after, code)|
     it "reports #{what}, tagged or not" do
@@ -180,6 +216,124 @@ RSpec.describe SpecGuard::Diff::Examples do
       .to eq(["the method `refuse` runs its assertions 2 times, not 3 as before: 1 example depends on it"])
   end
 
+  def messages(before, after)
+    init_repository
+    write "spec/t_spec.rb", before
+    commit
+    write "spec/t_spec.rb", after
+    SpecGuard::Diff.new(project, all: true).call.findings.map(&:message)
+  end
+
+  it "counts what a helper asserts for each call of it, and blames only the example for a call that is gone" do
+    helper = "def chk(n) = [expect(n).to(eq(2)), expect(-n).to(eq(2))]"
+    body = "#{helper}\nit(\"a\") { chk 1; expect(3).to eq 2 }"
+
+    expect(messages(group(body), group(body.sub("chk 1; ", "")))).to eq(["“a” lost 2 assertions"])
+  end
+
+  it "reports a hook that is gone and an assertion of the example, each for itself" do
+    before = "before { expect(3).to eq 2 }\nit(\"a\") { expect(1).to eq 2; expect(2).to eq 1 }"
+
+    expect(codes(group(before), group('it("a") { expect(1).to eq 2 }'), all: true))
+      .to contain_exactly("setup/weakened", "proof/weakened")
+  end
+
+  it "gives no numbers when a loop that is not known runs some of the assertions" do
+    body = 'it("a") { All::ROWS.each { |z| expect(z).to eq 2 }; [1, 2].each { |z| expect(z).to eq 2 } }'
+
+    expect(messages(group(body), group(body.sub("[1, 2]", "[1]"))))
+      .to eq(["“a” runs its assertions less often than before"])
+  end
+
+  # A namespace around the specs is no part of them, but what else is in it may be.
+  describe "a module around the group of a guarded example" do
+    let(:guarded) { 'it("a", guard: true) { expect(X).to eq 2 }' }
+
+    def namespace(code, body) = "module Api\n#{code}\n#{group(body)}end\n"
+
+    it "is no reason to report another edit in the file" do
+      expect(codes(namespace("", guarded), namespace("", "#{guarded}\nit(\"b\") { 1 }"))).to be_empty
+      expect(codes(group(guarded), namespace("", guarded))).to be_empty
+    end
+
+    it "still reports a constant, a method or a constant of an inner module" do
+      expect(codes(namespace("X = 1", guarded), namespace("X = 2", guarded))).to eq(["setup/changed"])
+      expect(codes(*%w[1 2].map { |x| namespace("def x = #{x}", guarded.sub("X", "x")) })).to eq(["setup/changed"])
+      expect(codes(*%w[1 2].map { |x| "module Out\n#{namespace("X = #{x}", guarded)}end\n" })).to eq(["setup/changed"])
+    end
+  end
+
+  describe "a guarded example in the block of a shared group" do
+    def run(code, call: "it_behaves_like")
+      group("#{call} \"s\" do\n#{code}\nit(\"a\", guard: true) { expect(v).to eq 2 }\nend")
+    end
+
+    it "depends on what the block defines" do
+      %w[it_behaves_like include_examples].each do |call|
+        expect(codes(run("let(:v) { 1 }", call: call), run("let(:v) { 2 }", call: call))).to eq(["setup/changed"])
+      end
+    end
+
+    it "is no part of what else is there" do
+      %w[it_behaves_like include_examples].each do |call|
+        block = "let(:v) { |z| 1 }\nlet(:w) { 2 }"
+        around = lambda do |code|
+          "RSpec.describe \"T\" do\nshared_examples(\"s\") { it(\"c\", guard: true) { v } }\n" \
+            "describe \"x\", guard: true do\nit(\"b\") { 1 }\n#{call} \"s\" do\n#{code}\nend\n" \
+            "include_examples(\"other\") {\n#{code}\n}\nend\nend\n"
+        end
+        expect(codes(around.call(block), around.call("#{block}\nit(\"a\") { expect(w).to eq 2 }"))).to be_empty
+      end
+    end
+
+    it "depends on how another shared group runs its own" do
+      around = lambda do |number|
+        group("shared_examples(\"t\") { |n| it(\"a\", guard: true) { expect(n).to eq 2 } }\n" \
+              "it_behaves_like(\"s\") { include_examples \"t\", #{number} }")
+      end
+
+      expect(codes(around.call(1), around.call(2))).to eq(["setup/changed"])
+    end
+
+    it "depends on what the shared group in the same file defines" do
+      shared = ->(value) { run("").sub("  it_beh", "  shared_examples(\"s\") { let(:v) { #{value} } }\n  it_beh") }
+      expect(codes(shared.call(1), shared.call(2))).to eq(["setup/changed"])
+    end
+  end
+
+  describe "the assertions in the settings" do
+    let(:body) { 'it("a") { verify_total(1); check_line(2); 1 }' }
+
+    it "count like the others, by name or with a `*`" do
+      write ".spec_guard.yml", "assertions: [verify_total, check_*]\n"
+
+      expect(messages(group(body), group(body.sub("verify_total(1); check_line(2); ", ""))))
+        .to eq(["“a” lost 2 assertions"])
+    end
+
+    it "count before the change as well when it adds them" do
+      init_repository
+      write "spec/t_spec.rb", group(body)
+      commit
+      write ".spec_guard.yml", "assertions: [verify_total]\n"
+      write "spec/t_spec.rb", group(body.sub("verify_total(1); ", ""))
+
+      expect(SpecGuard::Diff.new(project, all: true).call.findings.map(&:message)).to eq(["“a” lost 1 assertion"])
+    end
+
+    it "still count when the change takes them out of the settings" do
+      write ".spec_guard.yml", "assertions: [verify_total]\n"
+      init_repository
+      write "spec/t_spec.rb", group(body)
+      commit
+      write ".spec_guard.yml", ""
+
+      expect(SpecGuard::Diff.new(project, all: true).call.findings).to be_empty
+      write "spec/t_spec.rb", group(body.sub("verify_total(1); ", ""))
+      expect(SpecGuard::Diff.new(project, all: true).call.findings.map(&:message)).to eq(["“a” lost 1 assertion"])
+    end
+  end
+
   it "covers an example whose clause is not written anywhere" do
     from = 'it("a", guard: "orders#I1") { expect(1).to eq 1 }'
 
@@ -190,6 +344,8 @@ RSpec.describe SpecGuard::Diff::Examples do
     "a skip in a neighbour" => ["#{test}\nit(\"b\") { expect(1).to eq 1 }",
                                 "#{test}\nit(\"b\") { skip; expect(1).to eq 1 }"],
     "a planned neighbour" => [test, "pending \"to do\"\n#{test}\nit \"to do as well\""],
+    "a new example in the block of a shared group" =>
+      ["it_behaves_like(\"s\") { #{test} }", "it_behaves_like(\"s\") { #{test}; it(\"b\") { 1 } }"],
     "a new example and a new context" => [test, "#{test}\ncontext(\"c\") { it(\"b\") { expect(1).to eq 1 } }"],
     "a `require`" => [test, "require \"set\"\n#{test}"],
     "another call of a method that defines examples" =>
@@ -212,6 +368,19 @@ RSpec.describe SpecGuard::Diff::Examples do
     "a loop that moved from a helper to the example" =>
       ["def chk = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { chk }",
        "def chk(z) = expect(z).to eq(2)\nit(\"a\") { [1, 2].each { |z| chk z } }"],
+    "assertions that moved to a helper called twice" =>
+      ["it(\"a\") { expect(1).to eq 2; expect(2).to eq 1; expect(3).to eq 4; expect(4).to eq 3 }",
+       "def expect_both(y, z)\n  expect(y).to eq z\n  expect(z).to eq y\nend\n" \
+       "it(\"a\") { expect_both(1, 2); expect_both(3, 4) }"],
+    "assertions that moved out of a helper" =>
+      ["def expect_both(y, z)\n  expect(y).to eq z\n  expect(z).to eq y\nend\nit(\"a\") { expect_both(1, 2) }",
+       "it(\"a\") { expect(1).to eq 2; expect(2).to eq 1 }"],
+    "loops that moved to a helper called twice" =>
+      ["it(\"a\") { [1, 2].each { |z| expect(z).to eq 2 }; [3, 4].each { |z| expect(z).to eq 2 } }",
+       "def chk = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { chk; chk }"],
+    "helpers that call each other" =>
+      ["def one = [expect(1).to(eq(2)), two]\ndef two = [expect(2).to(eq(2)), one]\nit(\"a\") { one }",
+       "def one = [expect(1).to(eq(2)), two]\ndef two = [expect(2).to(eq(2)), one]\nit(\"a\") { 1; one }"],
     "a loop in a helper split over two" =>
       ["def one = [1, 2].each { |z| expect(z).to eq 2 }\nit(\"a\") { one }",
        "def one = [1].each { |z| expect(z).to eq 2 }\ndef two = [2].each { |z| expect(z).to eq 2 }\n" \

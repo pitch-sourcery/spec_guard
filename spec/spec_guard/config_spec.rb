@@ -10,7 +10,7 @@ RSpec.describe SpecGuard::Config do
 
   it "needs no file" do
     expect(described_class.load(app))
-      .to have_attributes(docs: "docs/capabilities", specs: "spec", tag: "guard", require_plan: false)
+      .to have_attributes(docs: "docs/capabilities", specs: "spec", tag: "guard", require_plan: false, assertions: [])
   end
 
   it "keeps the defaults for what the file leaves out" do
@@ -26,6 +26,9 @@ RSpec.describe SpecGuard::Config do
     "doc: elsewhere\n" => /unknown settings: doc/,
     "tag: label\n" => /tag must be guard or intent/,
     "require_plan: maybe\n" => /require_plan must be true or false/,
+    "assertions: verify\n" => /assertions must be a list of method names/,
+    "assertions: [verify total]\n" => /assertions must be a list of method names/,
+    "assertions: ['*']\n" => /assertions must be a list of method names/,
     "- docs\n" => /must be a mapping/,
     "docs: [\n" => /not valid YAML/
   }.merge(["specs:", "specs: ../spec", "docs: /docs", "specs: ."].to_h { |yaml| [yaml, /is not a folder inside/] })

@@ -31,16 +31,16 @@ module SpecGuard
     # `macros` holds the methods of the file. The value is true for one that only
     # defines examples, so that another call of it is only growth. `shared` gives the
     # definitions of the shared group that a call names, or nil when it is not here.
-    # `checks` counts how often the assertions in a definition run.
-    def self.read(source, node, macros: {}, shared: ->(_call) {}, checks: nil)
-      reader = new(source, macros, shared, checks)
+    # `asserts` holds the Assertions of the file.
+    def self.read(source, node, asserts:, macros: {}, shared: ->(_call) {})
+      reader = new(source, asserts, macros, shared)
       node&.accept(reader)
       reader.definitions
     end
 
-    def initialize(source, macros, shared, checks)
+    def initialize(source, asserts, macros, shared)
       super()
-      @checks = checks
+      @asserts = asserts
       @shared = shared
       @macros = macros
       @source = source
@@ -48,9 +48,7 @@ module SpecGuard
     end
 
     def visit_statements_node(node)
-      node.body.each do |statement|
-        NAMED.include?(statement.class) ? statement.accept(self) : other(statement, first_line(statement))
-      end
+      node.body.each { |statement| read(statement) }
     end
 
     def visit_call_node(node)
@@ -83,6 +81,10 @@ module SpecGuard
     def visit_local_variable_write_node(node) = add("`#{node.name}`", node, [node.value], names: ["=#{node.name}"])
 
     private
+
+    def read(statement)
+      NAMED.include?(statement.class) ? statement.accept(self) : other(statement, first_line(statement))
+    end
 
     # `include_context` and `include_examples` bring in what the group defines.
     def merge(node)
@@ -134,17 +136,23 @@ module SpecGuard
     end
 
     # A class or module may be one from the app, opened again, so everything in it
-    # counts. Its methods stand apart, because most examples do not call them all.
+    # counts. Its methods stand apart, because most examples do not call them all, and so
+    # do the groups in it: then it is only a namespace for the specs.
     def container(kind, node, parts)
-      body = node.body.is_a?(Prism::StatementsNode) ? node.body.body : [node.body]
-      methods, rest = body.partition { |part| part.is_a?(Prism::DefNode) }
-      add("#{kind} `#{node.constant_path.slice}`", node, parts + rest, names: [first_part(node.constant_path)],
-                                                                       always: true)
+      groups, own = statements(node.body).partition { |part| RspecCall.in?(part) }
+      groups.each { |group| read(group) }
+      methods, rest = own.partition { |part| part.is_a?(Prism::DefNode) }
+      unless groups.any? && rest.empty?
+        add("#{kind} `#{node.constant_path.slice}`", node, parts + rest, names: [first_part(node.constant_path)],
+                                                                         always: true)
+      end
       methods.each do |part|
         method(part, names: [part.name.to_s, ".#{part.name}"], always: true,
                      apart: node.is_a?(Prism::ClassNode))
       end
     end
+
+    def statements(body) = body.is_a?(Prism::StatementsNode) ? body.body : [body].compact
 
     def first_part(path) = path.slice.delete_prefix("::").split("::").first
 
@@ -207,7 +215,7 @@ module SpecGuard
     end
 
     def add(label, node, parts, **)
-      @definitions << Definition.new(source: @source, label: label, node: node, parts: parts, counter: @checks, **)
+      @definitions << Definition.new(source: @source, asserts: @asserts, label: label, node: node, parts: parts, **)
     end
   end
 end

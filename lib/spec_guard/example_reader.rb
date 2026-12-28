@@ -4,9 +4,10 @@ require_relative "surroundings"
 
 module SpecGuard
   # Finds the calls that define examples and groups, each with the scopes around
-  # it, outermost first: a group as an RspecCall, anything else as a Definition. It
-  # does not look for examples inside an example, or after a `return` or `next` that
-  # keeps them from being defined.
+  # it, outermost first: a group as an RspecCall, anything else as a Definition. A call
+  # that runs a shared group stands for an example, and is a group for those written in
+  # its block. It does not look for examples inside any other example, or after a
+  # `return` or `next` that keeps them from being defined.
   class ExampleReader < Prism::Visitor
     def initialize(surroundings, &block)
       super()
@@ -19,7 +20,7 @@ module SpecGuard
       call = RspecCall.from(node)
       if call
         @found.call(call, @scopes.dup)
-        within(call) { super } if call.group?
+        within(call) { super } if call.group? || call.inclusion?
       elsif node.block.is_a?(Prism::BlockNode)
         within(@surroundings.loop(node)) { super }
       else

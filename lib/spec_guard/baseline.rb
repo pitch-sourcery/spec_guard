@@ -30,14 +30,15 @@ module SpecGuard
       source && Capability.new(path, source)
     end
 
-    # The settings of today, with the folders and the `all` of then, so that new
-    # settings cannot put anything out of sight. A folder that did not exist then
-    # is looked for where it is now.
+    # The settings of today, with the folders, the `all` and the assertions of then, so
+    # that new settings cannot put anything out of sight. A folder that did not exist
+    # then is looked for where it is now.
     def config
       @config ||= begin
         folders = %i[docs specs].to_h { |key| [key, settings.public_send(key)] }
                                 .select { |_, folder| @git.folder?(commit, folder) }
-        @project.config.with(**folders, all: settings.all)
+        assertions = settings.assertions | @project.config.assertions
+        @project.config.with(**folders, all: settings.all, assertions: assertions)
       end
     end
 

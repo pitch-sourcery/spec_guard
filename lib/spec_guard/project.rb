@@ -54,7 +54,9 @@ module SpecGuard
       end
     end
 
-    def suite = @suite ||= Suite.new(root, config.specs, paths: @paths, vocabulary: @vocabulary)
+    def suite
+      @suite ||= Suite.new(root, config.specs, paths: @paths, vocabulary: @vocabulary, assertions: config.assertions)
+    end
 
     def capabilities
       @capabilities ||= doc_paths.map do |relative|
