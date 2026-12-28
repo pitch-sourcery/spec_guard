@@ -12,17 +12,19 @@ module SpecGuard
       # From here on people rely on the wording of a clause.
       AGREED = %w[planned built amending deprecated].freeze
 
-      def initialize(before, after, renames)
+      # `endings` holds what became of the examples of each clause that ended.
+      def initialize(before, after, renames, endings)
         @before = before
         @after = after
         @renames = renames
+        @endings = endings
       end
 
       def findings
         @before.capabilities.flat_map do |was|
           now = @after.capability(was.name)
           next [removed(was)] if now.nil?
-          next [unreadable(now)] if now.clauses.empty? && now.findings.any?
+          next [unreadable(now)] if now.unreadable?
 
           [incomplete(was, now), status(was, now), history(was, now)].compact + clauses(was, now)
         end
@@ -33,7 +35,8 @@ module SpecGuard
       def removed(was)
         notice(was.path, 1, "doc/removed",
                "capability doc deleted, with #{Wording.count(was.active_clauses.size, 'active clause')}: " \
-               "to withdraw a capability and keep its record, set `status: deprecated`")
+               "to withdraw a capability and keep its record, set `status: deprecated`",
+               was.clauses.flat_map { |clause| endings(was, clause) }.uniq)
       end
 
       # Comparing a doc that no longer parses would report every clause as deleted.
@@ -100,13 +103,17 @@ module SpecGuard
       def vanished(now, old, agreed:)
         advice = " Use `spec_guard supersede` or `retire`, which keep the record of it " \
                  "(`superseded_by:` or `retired_on:`)"
-        notice(now.path, 1, "intent/vanished", "#{old.id} is gone: #{quote(old.text)}.#{advice if agreed}")
+        notice(now.path, 1, "intent/vanished", "#{old.id} is gone: #{quote(old.text)}.#{advice if agreed}",
+               endings(now, old))
       end
 
       def deactivated(now, old, new)
         notice(now.path, new.line, "intent/deactivated",
-               "#{old.id} is now #{new.ended}: #{quote(old.text)}. Confirm that this was asked for")
+               "#{old.id} is now #{new.ended}: #{quote(old.text)}. Confirm that this was asked for",
+               endings(now, old))
       end
+
+      def endings(capability, clause) = @endings[Reference.new(capability: capability.name, clause_id: clause.id)]
 
       def revived(now, old, new)
         notice(now.path, new.line, "intent/revived",

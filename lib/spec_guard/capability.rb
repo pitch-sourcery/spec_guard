@@ -67,6 +67,9 @@ module SpecGuard
     # Work is under way, so a clause may not be proven yet.
     def in_flight? = amending? || status == "planned"
 
+    # Nothing in it could be read.
+    def unreadable? = clauses.empty? && findings.any?
+
     def active_clauses = clauses.select(&:active?)
 
     def clause(id) = clauses.find { |clause| clause.id == id }

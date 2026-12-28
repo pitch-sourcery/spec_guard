@@ -126,6 +126,14 @@ bundle exec spec_guard supersede 'orders#I1' "An order can exceed the limit once
 
 The old clause stays on record, marked as superseded, and the new one gets a new id. Every command that changes a promise or a status adds its own history entry, with your `--why` if you give one. Here the command also lists the examples to change and retag.
 
+`diff` then names the examples that went with the old clause, or that now check something else, under its notice for that clause. One that stayed and got weaker has a notice of its own:
+
+```
+docs/capabilities/orders.md
+  4:1   N  I1 is now superseded by I2: “An order never exceeds the credit limit.”. Confirm that this was asked for   [intent/deactivated]
+          spec/models/order_spec.rb:12: “refuses a second overrun”, which proved orders#I1, is gone from this file, was rewritten, or lost its tag
+```
+
 ## 4. Plan before you build
 
 A capability doc can also say what you intend to build. Agree on the promises, and on the cases that will prove them, before any code exists:

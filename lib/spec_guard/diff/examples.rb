@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "ended"
 require_relative "matching"
 require_relative "setups"
 
@@ -14,16 +15,21 @@ module SpecGuard
         @project = after
         @renames = renames
         @pairs = []
+        @ended = Ended.new(before, after)
+        @taken = Set.new.compare_by_identity
       end
 
       # Any change to a guarded example counts. With `all`, so does a loss in the
       # rest of the suite.
       def findings(all: false)
-        found = standalone + linked
+        found = ended + standalone + linked
         found += unguarded if all
         setups = Setups.new(@pairs, @before, @after, @renames.vocabulary)
         found + setups.findings + renamed(setups) + focused + unreadable
       end
+
+      # What became of the examples of each clause that ended, once `findings` has run.
+      def endings = @ended.details
 
       private
 
@@ -33,7 +39,7 @@ module SpecGuard
         now = @after.examples.group_by(&:path)
         arrivals = added(@before.examples, @after.examples)
         changed(@before.examples.select { |example| unlinked?(example) }).flat_map do |path, was|
-          candidates = now.fetch(path, []).reject { |example| !example.standalone? && linked_before?(example) }
+          candidates = free(now, path).reject { |example| !example.standalone? && linked_before?(example) }
           pairs = Matching.moved(Matching.alike(was, candidates), arrivals)
           compare(Matching.reworded(pairs, candidates)) { |old| "the guarded example #{called(old)}" }
         end
@@ -57,9 +63,21 @@ module SpecGuard
         @before.proofs.select { |reference, _| @project.active?(reference) }.flat_map do |reference, examples|
           now = @after.proofs[reference].group_by(&:path)
           changed(examples).flat_map do |path, was|
-            candidates = now.fetch(path, [])
+            candidates = free(now, path)
             Matching.reworded(Matching.alike(was, candidates), candidates).map { |pair| [pair, reference] }
           end
+        end
+      end
+
+      # Examples that proved only clauses that have ended. They come first, because what
+      # one of them became did not replace another example.
+      def ended
+        pairs = @ended.pairs(added(@before.examples, @after.examples))
+        @pairs.concat(pairs)
+        @taken.merge(pairs.filter_map(&:last))
+        pairs.filter_map do |old, new|
+          found = describe(old, new, "#{called(old)}, which proved #{Wording.list(old.references)},")
+          found unless found.nil? || @ended.told?(old, found)
         end
       end
 
@@ -69,11 +87,14 @@ module SpecGuard
         now = everything(@after).group_by(&:path)
         arrivals = added(everything(@before), everything(@after))
         notices = changed(@before.unguarded).flat_map do |path, was|
-          candidates = now.fetch(path, []).reject { |example| example.guarded? && guarded_before?(example) }
+          candidates = free(now, path).reject { |example| example.guarded? && guarded_before?(example) }
           compare(Matching.moved(Matching.alike(was, candidates), arrivals)) { |old| called(old) }
         end
         notices.reject { |notice| notice.code == "proof/changed" }
       end
+
+      # The examples in a file that are not yet known to come from another one.
+      def free(now, path) = now.fetch(path, []).reject { |example| @taken.include?(example) }
 
       # Grouped by file, without the files that read the same as before.
       def changed(examples)
@@ -104,7 +125,8 @@ module SpecGuard
       def added(was, now)
         places = changed(was).values.flatten.to_set { |example| [example.path, example.digest] }
         found = now.reject do |example|
-          @after.same?(@before, example.path) || places.include?([example.path, example.digest])
+          @taken.include?(example) || @after.same?(@before, example.path) ||
+            places.include?([example.path, example.digest])
         end
         found.group_by(&:digest)
       end

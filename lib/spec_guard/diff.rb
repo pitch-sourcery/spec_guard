@@ -36,8 +36,9 @@ module SpecGuard
     def compare(before, renames)
       ensure_examples!(before)
       after = Project.new(@project.root, config: @project.config, vocabulary: renames.vocabulary)
-      Finding.sort(Docs.new(before, after, renames).findings +
-                   Examples.new(before, after, renames).findings(all: @all))
+      examples = Examples.new(before, after, renames)
+      found = examples.findings(all: @all)
+      Finding.sort(found + Docs.new(before, after, renames, examples.endings).findings)
     end
 
     # A quiet run must mean that something was compared.
