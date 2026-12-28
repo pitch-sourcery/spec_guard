@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-### Changed since 0.3.0
+## [0.4.0] - 2026-12-28
+
+### Changed
 
 - `diff` reports a case that was taken out of a loop inside an example (`proof/weakened`). With `--all` and no tag, it used to say nothing.
 - A guarded example with new words and new code is matched by how much its name has in common with the new ones, not by its place in the file. One that has little in common with any is reported as gone (`proof/removed`). It used to be compared with whatever stood in its place, which could hide a loss or report one that never was.
@@ -10,6 +12,8 @@
 - A notice names an example that has no description by its code, and adds the group when another example in the file has the same name.
 - A loop that moved from around an example to inside it is no longer reported as lost cases.
 - A guarded example that moved whole to another file is no longer reported as changed when another one took its place.
+
+## [0.3.0] - 2026-12-25
 
 First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 0.2.0, so the versions go on from there.
 
