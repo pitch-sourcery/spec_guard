@@ -118,8 +118,11 @@ module SpecGuard
     def description
       return "#{name.tr('_', ' ')} #{arguments.first.slice}" if inclusion?
 
-      self.class.text_of(arguments.first)&.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)&.scrub
+      readable(self.class.text_of(arguments.first))
     end
+
+    # What is in the block, or the whole call without one, on one line.
+    def code = Wording.one_line(readable((body || node).slice))
 
     def tags
       return [] if inclusion?
@@ -193,6 +196,8 @@ module SpecGuard
     private
 
     def arguments = node.arguments&.arguments || []
+
+    def readable(text) = text&.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)&.scrub
 
     # RSpec reads the first argument as the description, even when it is a symbol.
     def flags = arguments.drop(1).grep(Prism::SymbolNode)

@@ -2,6 +2,7 @@
 
 require "digest"
 require_relative "assertion_counter"
+require_relative "repeats"
 require_relative "setup"
 
 module SpecGuard
@@ -11,8 +12,8 @@ module SpecGuard
     attr_reader :path, :references
 
     # `groups` are the groups around the call, outermost first. `uses` finds what
-    # runs the shared group around it.
-    def initialize(path:, source:, call:, groups:, references:, setup:, uses:)
+    # runs the shared group around it, and `lists` knows the size of those in the file.
+    def initialize(path:, source:, call:, groups:, references:, setup:, uses:, lists:)
       @path = path
       @source = source
       @call = call
@@ -20,6 +21,7 @@ module SpecGuard
       @references = references.uniq
       @scoped = setup
       @shared_uses = uses
+      @lists = lists
       @setting = [call, *groups.reverse].map(&:guard).find { |guard| !guard.nil? }
     end
 
@@ -27,7 +29,15 @@ module SpecGuard
 
     def name = @call.description
 
-    def title = name || "(no description)"
+    # Its name, or its code when it has none.
+    def title = name || @call.code
+
+    # The words in its name.
+    def words = @words ||= words_of([name])
+
+    # The same, with those in the groups around it. The outermost group is left out,
+    # because most examples in a file share it.
+    def all_words = @all_words ||= words_of([*place.drop(1), name])
 
     def guarded? = references.any? || @setting == true
 
@@ -90,6 +100,13 @@ module SpecGuard
                           (@call.inclusion? ? 1 : 0)
     end
 
+    # How often its assertions run in all, counting the loops in its own code, or nil
+    # when that is not known.
+    def checks = (repeats.sum unless repeats.include?(nil))
+
+    # How often every one of its assertions runs, or nil when that is not known.
+    def rounds = (repeats.min unless repeats.include?(nil))
+
     # Changes when what the example does changes. Its tags do not count.
     def digest
       @digest ||= Digest::SHA256.hexdigest([*@call.untagged_arguments.map { |node| @source.text(node) },
@@ -111,6 +128,10 @@ module SpecGuard
     private
 
     def left_out? = [*@groups, @call].map(&:left_out).inject(:merge).value?(true)
+
+    def repeats = @repeats ||= Repeats.of(@call.block, @lists, helpers.map { |name| name.delete_prefix(".") })
+
+    def words_of(names) = names.join(" ").downcase.scan(/[[:alnum:]]+/).to_set
 
     # The names in its own code.
     def uses = @uses ||= Names.in([@call.block])

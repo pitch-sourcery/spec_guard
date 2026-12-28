@@ -28,8 +28,8 @@ module SpecGuard
       @findings = []
       @calls = []
       @scopes = {}.compare_by_identity
-      @index, lists = [FileIndex, Lists].map { |reader| reader.new.tap { |visitor| @source.root.accept(visitor) } }
-      @surroundings = Surroundings.new(@source, @index, lists)
+      @index, @lists = [FileIndex, Lists].map { |reader| reader.new.tap { |visitor| @source.root.accept(visitor) } }
+      @surroundings = Surroundings.new(@source, @index, @lists)
       @shared_uses = SharedUses.new(@source, @index, @examples)
       @merged = {}.compare_by_identity
       @source.root.accept(ExampleReader.new(@surroundings) { |call, scopes| read(call, scopes) })
@@ -56,7 +56,7 @@ module SpecGuard
       setup = Setup.new([call.node], [@source.root, *scopes].reverse.map { |around| scope(around) },
                         shared: groups.any?(&:shared?))
       @examples << Example.new(path: path, source: @source, call: call, groups: groups, references: references,
-                               setup: setup, uses: @shared_uses)
+                               setup: setup, uses: @shared_uses, lists: @lists)
     end
 
     def scope(around) = @scopes[around] ||= Setup::Scope.new(around, definitions(around))

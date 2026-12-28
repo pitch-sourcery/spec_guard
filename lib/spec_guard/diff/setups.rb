@@ -12,6 +12,9 @@ module SpecGuard
         # How many cases it ran and runs, or nil when that is not known.
         def cases = [was, now].map { |list| list.map(&:cases).then { |cases| cases.inject(1, :*) if cases.all? } }
 
+        # Whether it is there on both sides.
+        def kept? = was.any? && now.any?
+
         # The same for every example that the change reaches.
         def key = [path, label, was.map(&:line), now.map(&:line)]
       end
@@ -104,9 +107,15 @@ module SpecGuard
 
         before = cases_of(@before, old)
         after = cases_of(@after, new)
-        return [before - after, 0].max if before && after
+        return change.kept? ? was - now : 0 unless before && after
 
-        change.was.any? && change.now.any? ? was - now : 0
+        moved_inside?(change, old, new, before.fdiv(after)) ? 0 : [before - after, 0].max
+      end
+
+      # Whether a loop that was around the example is now in it, around every assertion.
+      def moved_inside?(change, old, new, times)
+        was, now = [old, new].map(&:rounds)
+        change.now.empty? && !was.nil? && !now.nil? && now >= was * times
       end
 
       def cases_of(suite, example)
