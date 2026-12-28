@@ -47,7 +47,7 @@ An example with a new name is still recognised by its code. When both are new, a
 
 A notice is something for a person to look at, so `diff` exits 0. Add `--strict` to exit 1 instead. To leave an example out, tag it `guard: false`.
 
-**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a constant or matcher that is changed in a neighbouring group, or a change to the app that makes a spec pass for the wrong reason. `--all` counts the assertions that are written down. It does not notice an assertion that is still there but can no longer fail, such as one inside a `rescue`, or that a loop inside a helper method or a hook got shorter. Guard the example, as in step 2, to hear about any edit.
+**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a constant or matcher that is changed in a neighbouring group, or a change to the app that makes a spec pass for the wrong reason. `--all` counts the assertions that are written down. It does not notice an assertion that is still there but can no longer fail, such as one inside a `rescue`. Guard the example, as in step 2, to hear about any edit.
 
 ## 2. Guard the specs you care about
 
