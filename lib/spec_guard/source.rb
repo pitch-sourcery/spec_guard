@@ -2,21 +2,22 @@
 
 require "prism"
 require_relative "vocabulary"
+require_relative "written_tags"
 
 module SpecGuard
   # A Ruby file that can be compared piece by piece. Two pieces are equal when
   # they hold the same tokens in the same statements, so comments, blank lines,
   # line breaks and indentation make no difference. Nor do the words that a change
-  # replaced, except in the `exact` text. The examples in the block of a call that runs a
-  # shared group are no part of the code around them.
+  # replaced, except in the `exact` text. The tags of examples and groups are left out
+  # too, and so are the examples in the block of a call that runs a shared group.
   class Source
     NOISE = %i[COMMENT EMBDOC_BEGIN EMBDOC_LINE EMBDOC_END NEWLINE IGNORED_NEWLINE SEMICOLON EOF
                WORDS_SEP_IMPLICIT].freeze
 
     HEREDOCS = { HEREDOC_START: 1, HEREDOC_END: -1 }.freeze
 
-    # Collects where each statement starts, to tell `a; b` from `a b`, and the examples
-    # that stand apart from the code around them.
+    # Collects where each statement starts, to tell `a; b` from `a b`, and the tags and
+    # examples that stand apart from the code around them.
     class Statements < Prism::Visitor
       attr_reader :starts, :apart
 
@@ -30,6 +31,8 @@ module SpecGuard
         RspecCall.examples_in(node).each do |found|
           @apart << (found.location.start_offset...found.location.end_offset)
         end
+        call = RspecCall.from(node)
+        @apart.concat(WrittenTags.new(call).ranges) if call
         super
       end
 
@@ -84,7 +87,7 @@ module SpecGuard
       NOISE.include?(token.type) || apart.any? { |range| range.cover?(token.location.start_offset) }
     end
 
-    # The examples in this piece that are no part of it.
+    # The tags and examples in this piece that are no part of it.
     def apart(piece) = statements.apart.select { |range| piece != range && piece.cover?(range) }
 
     def lines = @lines ||= @source.lines

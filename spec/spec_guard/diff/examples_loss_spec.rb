@@ -301,6 +301,22 @@ RSpec.describe SpecGuard::Diff::Examples do
     end
   end
 
+  describe "a tag in a shared group that a guarded example uses" do
+    def run(tag, value: 1)
+      "RSpec.describe \"T\" do\nshared_examples(\"s\") { it(\"a\"#{tag}) { expect(#{value}).to eq 2 } }\n" \
+        "it(\"b\") { 1 }\ndescribe(\"x\", guard: true) { it_behaves_like \"s\" }\nend\n"
+    end
+
+    it "is reported for its own example, and not as a change of the group" do
+      expect(codes(run(', guard: "orders#I1"'), run(""))).to eq(["proof/removed"])
+      expect(codes(run(""), run(', guard: "orders#I1"'))).to be_empty
+    end
+
+    it "does not hide another edit of the group" do
+      expect(codes(run(""), run(', guard: "orders#I1"', value: 3))).to eq(["setup/changed"])
+    end
+  end
+
   describe "the assertions in the settings" do
     let(:body) { 'it("a") { verify_total(1); check_line(2); 1 }' }
 
