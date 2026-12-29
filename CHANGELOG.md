@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### New
 
 - `assertions:` in `.spec_guard.yml` names the methods of your own that assert something, such as `verify_total` or `check_*`. `diff` and `check` then count them.
