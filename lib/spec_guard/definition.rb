@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "prism"
-require_relative "assertion_counter"
 require_relative "certain"
 
 module SpecGuard
@@ -20,9 +19,11 @@ module SpecGuard
     # - `growth`: another one of it loses nothing.
     # - `apart`: it is in a class, where `skip` is not the one of RSpec.
     # - `inner`: the definitions that are part of it.
-    def initialize(source:, label:, node:, parts:, names: [], always: false, body: nil, idle: false, runs: true,
-                   cases: 1, growth: false, apart: false, inner: [])
+    # - `asserts`: the Assertions of the file.
+    def initialize(source:, asserts:, label:, node:, parts:, names: [], always: false, body: nil, idle: false,
+                   runs: true, cases: 1, growth: false, apart: false, inner: [])
       @source = source
+      @asserts = asserts
       @label = label
       @node = node
       @parts = parts.compact
@@ -54,9 +55,19 @@ module SpecGuard
 
     def column = @node.location.start_column + 1
 
-    def text = @text ||= [*@parts.map { |part| text_of(part) }, cases, *@inner.map(&:text)].join("\n")
+    def text = @text ||= [*@parts.map { |part| @source.text(part) }, cases, checks, *@inner.map(&:text)].join("\n")
 
-    def assertions = @assertions ||= @idle ? 0 : @parts.sum { |part| AssertionCounter.count(part) }
+    # The same with the words as they are written.
+    def exact = @exact ||= [*@parts.map { |part| @source.exact(part) }, *@inner.map(&:exact)].join("\n")
+
+    # The assertions written in it.
+    def assertions = @assertions ||= asserted({}, loops: false).size
+
+    # How often its assertions run. Each call of a method that asserts counts as one.
+    def checks = @checks ||= Runs.sum(asserted(@asserts.helpers))
+
+    # One Runs for each assertion. A call of one of the `helpers` counts for what it asserts.
+    def asserted(helpers, loops: true) = @idle ? [] : @asserts.in(@parts, helpers, loops: loops)
 
     # What it depends on in turn.
     def uses = @uses ||= Names.in(@parts).uniq
@@ -66,9 +77,5 @@ module SpecGuard
 
     # The `skip` and `pending` in its body.
     def skips = @skips ||= @apart ? [] : Names.in([@body]) & Names::STOPS
-
-    private
-
-    def text_of(part) = part.is_a?(Prism::BlockNode) ? @source.inside(part) : @source.text(part)
   end
 end

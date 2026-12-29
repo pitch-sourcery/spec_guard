@@ -34,7 +34,7 @@ module SpecGuard
 
     def visit_call_node(node)
       add_call(node)
-      super
+      RspecCall.parts(node).each { |part| part.accept(self) }
     end
 
     def visit_statements_node(node)
@@ -65,13 +65,20 @@ module SpecGuard
       super
     end
 
+    # The method that a call runs, and those that it names for another one to run.
+    def run_by(node)
+      sent = SENDERS.include?(node.name) ? node.arguments&.arguments.to_a : []
+      [called(node), *sent.filter_map { |name| RspecCall.text_of(name) }]
+    end
+
     private
 
     def add_call(node)
       arguments = node.arguments&.arguments.to_a
-      @names << called(node)
+      name, *sent = run_by(node)
+      @names << name
       @names << "!#{node.name}" if stop?(node)
-      @names.concat(arguments.filter_map { |name| RspecCall.text_of(name) }) if SENDERS.include?(node.name)
+      @names.concat(sent)
       @names << any_like(arguments.first) if any?(node)
       @names << "shared #{RspecCall.text_of(arguments.first)}" if Inclusion.call?(node)
     end

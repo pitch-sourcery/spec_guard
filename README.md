@@ -39,7 +39,7 @@ Each step works on its own. Stop at the first one that is enough.
 
 ## 1. Cover the whole suite
 
-`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, lost assertions, or lost a case from the list it loops over, if that list is written in the same file. The loop can be around the example or inside it. It also tells you when one is now skipped or left out, even if only on a condition. That includes assertions and skips in a helper method or a `before` block of the same file. An example or group that is newly focused is reported too, because RSpec may then run nothing else. It says nothing about new examples, other edits, or an example that moved whole to another file.
+`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, lost assertions, or lost a case from the list it loops over, if that list is written in the same file. The loop can be around the example or inside it. It also tells you when one is now skipped or left out, even if only on a condition. That includes assertions and skips in a helper method or a `before` block of the same file, and examples in the block of an `it_behaves_like`. An example or group that is newly focused is reported too, because RSpec may then run nothing else. It says nothing about new examples, other edits, or an example that moved whole to another file.
 
 An example with a new name is still recognised by its code. When both are new, a guarded one is matched with the example whose name is most like its own, and the notice gives both names, so that you can see whether it is the same one. With no such name, it is reported as gone.
 
@@ -47,7 +47,7 @@ An example with a new name is still recognised by its code. When both are new, a
 
 A notice is something for a person to look at, so `diff` exits 0. Add `--strict` to exit 1 instead. To leave an example out, tag it `guard: false`.
 
-**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a constant or matcher that is changed in a neighbouring group, or a change to the app that makes a spec pass for the wrong reason. `--all` counts the assertions that are written down. It does not notice an assertion that is still there but can no longer fail, such as one inside a `rescue`, or that a loop inside a helper method or a hook got shorter. Guard the example, as in step 2, to hear about any edit.
+**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a constant or matcher that is changed in a neighbouring group, or a change to the app that makes a spec pass for the wrong reason. `--all` counts the assertions that are written down, by [what they are called](#what-counts-as-an-assertion). It does not notice an assertion that is still there but can no longer fail, such as one inside a `rescue`. Guard the example, as in step 2, to hear about any edit.
 
 ## 2. Guard the specs you care about
 
@@ -68,6 +68,8 @@ You can also tag by line number, with `spec_guard tag spec/models/order_spec.rb:
 spec/models/order_spec.rb
   4:3   N  `let(:account)` changed: 12 guarded examples depend on it   [setup/changed]
 ```
+
+When a change gives something a new name, `diff` learns it from the spec files that were renamed: `brief_spec.rb` that became `proposal_spec.rb` says that "brief" is now "proposal". Examples in which nothing else changed are in one notice (`spec/renamed`), with the files to look at. It asks git which files were renamed, so `git add` the new ones first.
 
 The tag is ordinary RSpec metadata, so `rspec --tag guard` runs just those examples.
 
@@ -123,6 +125,14 @@ bundle exec spec_guard supersede 'orders#I1' "An order can exceed the limit once
 ```
 
 The old clause stays on record, marked as superseded, and the new one gets a new id. Every command that changes a promise or a status adds its own history entry, with your `--why` if you give one. Here the command also lists the examples to change and retag.
+
+`diff` then names the examples that went with the old clause, or that now check something else, under its notice for that clause. One that stayed and got weaker has a notice of its own:
+
+```
+docs/capabilities/orders.md
+  4:1   N  I1 is now superseded by I2: “An order never exceeds the credit limit.”. Confirm that this was asked for   [intent/deactivated]
+          spec/models/order_spec.rb:12: “refuses a second overrun”, which proved orders#I1, is gone from this file, was rewritten, or lost its tag
+```
 
 ## 4. Plan before you build
 
@@ -210,7 +220,7 @@ From step 3 on, run both. `check` stays green when a clause goes from two proofs
 | `retire CLAUSE` | Withdraw a clause, keeping it on record |
 | `reword CLAUSE TEXT` | Change a clause that is not merged yet |
 | `remove CLAUSE` | Take out a clause that is not merged yet |
-| `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags |
+| `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags, and empty that of a clause that has ended |
 | `status CAPABILITY STATUS` | Set the status of a capability |
 | `history CAPABILITY TEXT` | Add an entry to a capability's history |
 
@@ -226,6 +236,20 @@ specs: spec             # where the specs are
 docs: docs/capabilities # where the capability docs are
 tag: guard              # guard or intent: what `tag` writes for a clause
 require_plan: false     # true: an amending doc must name its plan
+assertions: []          # methods of your own that assert something
+```
+
+### What counts as an assertion
+
+- `expect(…).to`, and its variants such as `is_expected.not_to`.
+- A method with the word `assert` or `refute` in its name, such as `assert_select` or `sidekiq_assert_enqueued_jobs`.
+- A method whose name begins with `should_`, `expect_` or `expects_`, and the `expects` of Mocha.
+- A method in the same file that does any of these. Each call of it counts for all that it asserts.
+
+A helper in another file with a name that does not show it, such as `verify_total(order)`, has to be named in the settings. `*` stands for any text:
+
+```yaml
+assertions: [verify_total, check_*]
 ```
 
 ## With coding agents

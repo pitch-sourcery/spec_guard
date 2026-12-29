@@ -10,8 +10,9 @@ module SpecGuard
     # How many shared groups can run one another before the rest is left out.
     DEPTH = 3
 
-    def initialize(source, index, examples)
+    def initialize(source, asserts, index, examples)
       @source = source
+      @asserts = asserts
       @index = index
       @examples = examples
     end
@@ -19,8 +20,8 @@ module SpecGuard
     # One definition for each way to the example. Another way is only growth.
     def definitions(example)
       routes(example).reject(&:empty?).map do |calls|
-        Definition.new(source: @source, label: "the use of “#{example.shared_group.description}”", node: calls.first,
-                       parts: calls, always: true, growth: true, inner: inner(example, calls))
+        Definition.new(source: @source, asserts: @asserts, label: "the use of “#{example.shared_group.description}”",
+                       node: calls.first, parts: calls, always: true, growth: true, inner: inner(example, calls))
       end
     end
 
@@ -43,7 +44,7 @@ module SpecGuard
 
     # What the example depends on there, and not where it is written.
     def inner(example, calls)
-      nodes = [example.node, *calls.flat_map { |call| [call.arguments, call.block] }]
+      nodes = [example.node, *calls.flat_map { |call| RspecCall.parts(call) - [call.receiver] }]
       *between, last = inclusions.values_at(*calls).compact
       scopes = [example, *between].flat_map(&:shared_scopes) + (last ? last.scopes : [])
       Setup.new(nodes, scopes).definitions - example.own_setup

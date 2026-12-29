@@ -8,8 +8,9 @@ module SpecGuard
   # Describes what stands around examples and decides whether, and how often, they
   # run: a loop, a condition, a method that defines them, or the group itself.
   class Surroundings
-    def initialize(source, index, lists)
+    def initialize(source, asserts, index, lists)
       @source = source
+      @asserts = asserts
       @index = index
       @lists = lists
     end
@@ -43,8 +44,8 @@ module SpecGuard
     def group(call)
       found = []
       if (subject = call.described)
-        found << Definition.new(source: @source, label: "`described_class`", node: call.node, parts: [subject],
-                                names: %w[described_class subject])
+        found << Definition.new(source: @source, asserts: @asserts, label: "`described_class`", node: call.node,
+                                parts: [subject], names: %w[described_class subject])
       end
       if call.metadata.any?
         found << around(call.node, "the metadata of `#{call.name}`", call.metadata,
@@ -56,7 +57,7 @@ module SpecGuard
     private
 
     def around(node, label, parts, **)
-      Definition.new(source: @source, label: label, node: node, parts: parts, always: true, **)
+      Definition.new(source: @source, asserts: @asserts, label: label, node: node, parts: parts, always: true, **)
     end
   end
 end

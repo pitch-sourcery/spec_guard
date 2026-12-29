@@ -8,8 +8,11 @@ module SpecGuard
   class Project
     attr_reader :root, :config
 
-    def initialize(root, config: Config.load(root))
+    # `paths` and `vocabulary` say what a later change renamed: see Renames.
+    def initialize(root, config: Config.load(root), paths: {}, vocabulary: Vocabulary.none)
       @root = root
+      @paths = paths
+      @vocabulary = vocabulary
       @config = config
       [config.docs, config.specs].each { |folder| ensure_real!(folder) }
     end
@@ -51,7 +54,9 @@ module SpecGuard
       end
     end
 
-    def suite = @suite ||= Suite.new(root, config.specs)
+    def suite
+      @suite ||= Suite.new(root, config.specs, paths: @paths, vocabulary: @vocabulary, assertions: config.assertions)
+    end
 
     def capabilities
       @capabilities ||= doc_paths.map do |relative|

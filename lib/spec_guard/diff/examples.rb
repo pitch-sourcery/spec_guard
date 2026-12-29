@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "ended"
 require_relative "matching"
 require_relative "setups"
 
@@ -7,21 +8,28 @@ module SpecGuard
   class Diff
     # What a change did to the examples, and to the setup they depend on.
     class Examples
-      def initialize(before, after)
+      def initialize(before, after, renames)
         @earlier = before
         @before = before.suite
         @after = after.suite
         @project = after
+        @renames = renames
         @pairs = []
+        @ended = Ended.new(before, after)
+        @taken = Set.new.compare_by_identity
       end
 
       # Any change to a guarded example counts. With `all`, so does a loss in the
       # rest of the suite.
       def findings(all: false)
-        found = standalone + linked
+        found = ended + standalone + linked
         found += unguarded if all
-        found + Setups.new(@pairs, @before, @after).findings + focused + unreadable
+        setups = Setups.new(@pairs, @before, @after, @renames.vocabulary)
+        found + setups.findings + renamed(setups) + focused + unreadable
       end
+
+      # What became of the examples of each clause that ended, once `findings` has run.
+      def endings = @ended.details
 
       private
 
@@ -31,7 +39,7 @@ module SpecGuard
         now = @after.examples.group_by(&:path)
         arrivals = added(@before.examples, @after.examples)
         changed(@before.examples.select { |example| unlinked?(example) }).flat_map do |path, was|
-          candidates = now.fetch(path, []).reject { |example| !example.standalone? && linked_before?(example) }
+          candidates = free(now, path).reject { |example| !example.standalone? && linked_before?(example) }
           pairs = Matching.moved(Matching.alike(was, candidates), arrivals)
           compare(Matching.reworded(pairs, candidates)) { |old| "the guarded example #{called(old)}" }
         end
@@ -55,9 +63,21 @@ module SpecGuard
         @before.proofs.select { |reference, _| @project.active?(reference) }.flat_map do |reference, examples|
           now = @after.proofs[reference].group_by(&:path)
           changed(examples).flat_map do |path, was|
-            candidates = now.fetch(path, [])
+            candidates = free(now, path)
             Matching.reworded(Matching.alike(was, candidates), candidates).map { |pair| [pair, reference] }
           end
+        end
+      end
+
+      # Examples that proved only clauses that have ended. They come first, because what
+      # one of them became did not replace another example.
+      def ended
+        pairs = @ended.pairs(added(@before.examples, @after.examples))
+        @pairs.concat(pairs)
+        @taken.merge(pairs.filter_map(&:last))
+        pairs.filter_map do |old, new|
+          found = describe(old, new, "#{called(old)}, which proved #{Wording.list(old.references)},")
+          found unless found.nil? || @ended.told?(old, found)
         end
       end
 
@@ -67,11 +87,14 @@ module SpecGuard
         now = everything(@after).group_by(&:path)
         arrivals = added(everything(@before), everything(@after))
         notices = changed(@before.unguarded).flat_map do |path, was|
-          candidates = now.fetch(path, []).reject { |example| example.guarded? && guarded_before?(example) }
+          candidates = free(now, path).reject { |example| example.guarded? && guarded_before?(example) }
           compare(Matching.moved(Matching.alike(was, candidates), arrivals)) { |old| called(old) }
         end
         notices.reject { |notice| notice.code == "proof/changed" }
       end
+
+      # The examples in a file that are not yet known to come from another one.
+      def free(now, path) = now.fetch(path, []).reject { |example| @taken.include?(example) }
 
       # Grouped by file, without the files that read the same as before.
       def changed(examples)
@@ -93,14 +116,17 @@ module SpecGuard
       end
 
       def known?(example, earlier)
-        earlier.fetch(example.path, []).any? { |old| old.digest == example.digest || old.name == example.name }
+        earlier.fetch(example.path, []).any? do |old|
+          old.digest == example.digest || old.known_name == example.known_name
+        end
       end
 
       # Examples that were not in their file before, by what they do.
       def added(was, now)
         places = changed(was).values.flatten.to_set { |example| [example.path, example.digest] }
         found = now.reject do |example|
-          @after.same?(@before, example.path) || places.include?([example.path, example.digest])
+          @taken.include?(example) || @after.same?(@before, example.path) ||
+            places.include?([example.path, example.digest])
         end
         found.group_by(&:digest)
       end
@@ -124,7 +150,7 @@ module SpecGuard
       # An example by its name, and by its group when the file has or had another of
       # that name.
       def called(example)
-        group = example.place.last if shared_title?(example)
+        group = example.group_name if shared_title?(example)
         "“#{Wording.excerpt(example.title)}”#{" in “#{Wording.excerpt(group)}”" if group}"
       end
 
@@ -152,27 +178,29 @@ module SpecGuard
       def edited(old, new)
         return if old.unwritten?
         return ["proof/weakened", "is now empty"] if new.unwritten?
-        return ["proof/weakened", fewer_checks(old, new)] if fewer_checks?(old, new)
-        return if new.digest == old.digest
+        return ["proof/weakened", new.checks(old).fewer(old.checks)] if fewer_checks?(old, new)
+        return if same_code?(old, new)
 
-        lost = [old.own_assertions - new.own_assertions, old.assertions - new.assertions].min
+        lost = [old.own_assertions - new.own_assertions(old), old.assertions - new.assertions].min
         return ["proof/weakened", "lost #{Wording.count(lost, 'assertion')}"] if lost.positive?
 
         ["proof/changed", "changed: confirm it can still fail for the same reason"]
       end
 
+      # The same, but for the words that the change replaced.
+      def same_code?(old, new)
+        old.digest == new.digest && @renames.vocabulary.explains?(old.exact, new.exact)
+      end
+
       # Whether the loops in its own code run its assertions less often, and no loop
       # around it makes up for that. Lost assertions are counted apart.
       def fewer_checks?(old, new)
-        was, now = [old, new].map(&:checks)
-        return false if was.nil? || now.nil? || was <= now || new.own_assertions < old.own_assertions
+        was = old.checks
+        now = new.checks(old)
+        return false if !now.fewer_than?(was) || new.own_assertions(old) < old.own_assertions
         return new.cases.nil? == old.cases.nil? if old.cases.nil? || new.cases.nil?
 
-        was * old.cases > now * new.cases
-      end
-
-      def fewer_checks(old, new)
-        "runs its assertions #{Wording.count(new.checks, 'time')}, not #{old.checks} as before"
+        (now * new.cases).fewer_than?(was * old.cases)
       end
 
       def removed(old, subject)
@@ -193,6 +221,28 @@ module SpecGuard
 
       # The same line can be there for something else.
       def same_line?(old, same) = old.name && same.any? { |example| example.guarded? == old.guarded? }
+
+      # The examples that only got new words, in one notice. Reading each of them says no
+      # more than this list does.
+      def renamed(setups)
+        words = @renames.vocabulary.words
+        found = words.empty? ? [] : @pairs.uniq.select { |old, new| new && only_words?(old, new, setups) }
+        found.empty? ? [] : [rename(words, found.map(&:last).group_by(&:path))]
+      end
+
+      def only_words?(old, new, setups)
+        same_code?(old, new) && (old.exact != new.exact || setups.renamed?(old, new))
+      end
+
+      def rename(words, examples)
+        swaps = words.map { |old, new| "“#{old.join(' ')}” is now “#{new.join(' ')}”" }
+        files = examples.sort.map do |path, list|
+          Finding::Detail.new(text: "#{path}: #{Wording.count(list.uniq.size, 'example')}")
+        end
+        Finding.new(severity: :notice, path: @renames.paths.values.min, code: "spec/renamed", details: files,
+                    message: "#{Wording.list(swaps)}. Nothing else changed in the examples counted here: confirm " \
+                             "that this is only a new name")
+      end
 
       # With a common setting, RSpec then runs nothing else.
       def focused

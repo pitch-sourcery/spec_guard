@@ -1,28 +1,32 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "names"
 require_relative "reach"
+require_relative "runs"
 
 module SpecGuard
-  # Counts the assertions under a node. `expect(x)` counts only with its `.to`, and
-  # code after a bare `return` or `next` never runs.
+  # Finds the assertions under a node, as one Runs for each. Code after a bare `return`
+  # or `next` never runs.
   class AssertionCounter < Prism::Visitor
-    SUBJECTS = %w[expect is_expected are_expected expect_any_instance_of expect_all_instances_of].freeze
-    VERBS = %w[to not_to to_not].freeze
-    NAMED = /\A(?:assert|refute|should)(?:_|\z)|\Aexpect_/
+    # `helpers` maps the name of each method that asserts something to what it asserts.
+    def self.of(node, assertions, helpers)
+      new(assertions, helpers).tap { |visitor| node.accept(visitor) }.found
+    end
 
-    def self.count(node) = node.nil? ? 0 : new.tap { |counter| node.accept(counter) }.count
+    attr_reader :found
 
-    attr_reader :count
-
-    def initialize
-      super
-      @count = 0
+    def initialize(assertions, helpers)
+      super()
+      @assertions = assertions
+      @helpers = helpers
+      @names = Names.new
+      @found = []
     end
 
     def visit_call_node(node)
-      @count += 1 if assertion?(node)
-      super
+      @found.concat(asserted(node))
+      RspecCall.parts(node).each { |part| part.accept(self) }
     end
 
     def visit_if_node(node) = [node.predicate, *Reach.branches(node)].each { |part| part.accept(self) }
@@ -37,12 +41,10 @@ module SpecGuard
 
     private
 
-    def assertion?(node)
-      name = node.name.to_s
-      return NAMED.match?(name) unless SUBJECTS.include?(name) || VERBS.include?(name)
-
-      VERBS.include?(name) && node.receiver.is_a?(Prism::CallNode) && node.receiver.receiver.nil? &&
-        SUBJECTS.include?(node.receiver.name.to_s)
+    # What a helper of the file asserts is known, so its name says nothing more.
+    def asserted(node)
+      called = @names.run_by(node).filter_map { |name| @helpers[name] }
+      called.empty? && @assertions.assertion?(node) ? [Runs.once] : called
     end
   end
 end

@@ -81,6 +81,22 @@ module SpecGuard
       end
     end
 
+    # The files in `folders` that are gone since `commit` or new, and the new path of
+    # each that git takes for one with another name. It does not see an untracked file.
+    def renames(commit, folders)
+      fields = run!("diff", "--name-status", "--find-renames", "--diff-filter=ADR", "--relative", "-z", commit,
+                    "--", *folders).split("\0")
+      found = { renamed: {}, gone: [], added: [] }
+      while (status = fields.shift)
+        case status[0]
+        when "R" then found[:renamed][fields.shift] = fields.shift
+        when "D" then found[:gone] << fields.shift
+        else found[:added] << fields.shift
+        end
+      end
+      found
+    end
+
     # Files that differ from `commit`, new and uncommitted ones included.
     # `--relative` because the project can be a subdirectory of the repository.
     def changed_files(commit)

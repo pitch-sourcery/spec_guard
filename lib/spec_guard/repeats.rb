@@ -4,50 +4,38 @@ require_relative "assertion_counter"
 require_relative "certain"
 
 module SpecGuard
-  # How often each assertion under a node runs, one number for each. It is nil for
-  # one in a loop whose size is not known.
+  # The same, with how often the loops around each assertion run it.
   class Repeats < AssertionCounter
-    # `helpers` are the methods of the file that assert something.
-    def self.of(node, lists, helpers)
-      node.nil? ? [] : new(lists, helpers).tap { |visitor| node.accept(visitor) }.found
-    end
-
-    attr_reader :found
-
-    def initialize(lists, helpers)
-      super()
-      @lists = lists
-      @helpers = helpers
-      @found = []
-      @times = 1
+    def initialize(...)
+      super
+      @round = Runs.once
     end
 
     def visit_call_node(node)
-      @found << @times if assertion?(node) || @helpers.include?(node.name.to_s)
-      [node.receiver, node.arguments].compact.each { |part| part.accept(self) }
-      repeated(times(node)) { node.block&.accept(self) }
+      @found.concat(asserted(node).map { |runs| runs * @round })
+      inside, outside = RspecCall.parts(node).partition { |part| ![node.receiver, node.arguments].include?(part) }
+      outside.each { |part| part.accept(self) }
+      return if inside.empty?
+
+      repeated(@assertions.times(node), -> { @assertions.loop_name(node.receiver, node.name) }) do
+        inside.each { |part| part.accept(self) }
+      end
     end
 
-    def visit_for_node(node) = repeated(@lists.size(node.collection)) { super }
+    def visit_for_node(node)
+      repeated(@assertions.size(node.collection), -> { @assertions.loop_name(node.collection, :each) }) { super }
+    end
 
-    def visit_while_node(_node) = repeated(nil) { super }
+    def visit_while_node(node) = repeated(nil, -> { @assertions.loop_name(node.predicate, :while) }) { super }
     alias visit_until_node visit_while_node
 
     private
 
-    # A block given to a method of the example itself, such as `travel_to`, is
-    # taken to run once, and so is one for the error in `to raise_error do |error|`.
-    def times(node)
-      return 1 if node.receiver.nil? || Certain::CALLERS.include?(node.name) || VERBS.include?(node.name.to_s)
-
-      @lists.size(node)
-    end
-
-    def repeated(times)
-      outside = @times
-      @times = (outside * times if outside && times)
+    def repeated(times, name)
+      outside = @round
+      @round = times ? outside * times : outside.within(name.call)
       yield
-      @times = outside
+      @round = outside
     end
   end
 end

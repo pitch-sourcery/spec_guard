@@ -4,6 +4,7 @@ require_relative "source"
 require_relative "rspec_call"
 require_relative "example"
 require_relative "example_reader"
+require_relative "assertions"
 require_relative "shared_uses"
 
 module SpecGuard
@@ -19,20 +20,21 @@ module SpecGuard
 
     attr_reader :path, :examples, :tags, :findings, :calls, :content
 
-    def initialize(path, content)
+    # `assertions` names those that only this project has.
+    def initialize(path, content, vocabulary: Vocabulary.none, assertions: [])
       @path = path
       @content = content
-      @source = Source.new(content)
+      @vocabulary = vocabulary
+      @source = Source.new(content, vocabulary: vocabulary)
       @examples = []
       @tags = []
       @findings = []
       @calls = []
       @scopes = {}.compare_by_identity
       @index, @lists = [FileIndex, Lists].map { |reader| reader.new.tap { |visitor| @source.root.accept(visitor) } }
-      @surroundings = Surroundings.new(@source, @index, @lists)
-      @shared_uses = SharedUses.new(@source, @index, @examples)
+      @asserts = Assertions.new(@source, @lists, @index.methods, names: assertions)
       @merged = {}.compare_by_identity
-      @source.root.accept(ExampleReader.new(@surroundings) { |call, scopes| read(call, scopes) })
+      @source.root.accept(ExampleReader.new(surroundings) { |call, scopes| read(call, scopes) })
       invalid unless valid?
     end
 
@@ -47,6 +49,10 @@ module SpecGuard
 
     private
 
+    def surroundings = @surroundings ||= Surroundings.new(@source, @asserts, @index, @lists)
+
+    def shared_uses = @shared_uses ||= SharedUses.new(@source, @asserts, @index, @examples)
+
     def read(call, scopes)
       @calls << call
       references = read_tags(call)
@@ -56,7 +62,7 @@ module SpecGuard
       setup = Setup.new([call.node], [@source.root, *scopes].reverse.map { |around| scope(around) },
                         shared: groups.any?(&:shared?))
       @examples << Example.new(path: path, source: @source, call: call, groups: groups, references: references,
-                               setup: setup, uses: @shared_uses, lists: @lists)
+                               setup: setup, uses: shared_uses, asserts: @asserts, vocabulary: @vocabulary)
     end
 
     def scope(around) = @scopes[around] ||= Setup::Scope.new(around, definitions(around))
@@ -64,13 +70,22 @@ module SpecGuard
     def definitions(around)
       case around
       when Definition then [around]
-      when RspecCall then directly_in(around.body) + @surroundings.group(around)
+      when RspecCall then around.inclusion? ? included(around) : directly_in(around.body) + surroundings.group(around)
       else directly_in(around.statements)
       end
     end
 
+    # What the examples in the block of `it_behaves_like` can use. That of `include_examples`
+    # is part of the group around it, where it was read already.
+    def included(call)
+      return [] if Inclusion.merged?(call.node)
+
+      merged(@index.shared_group(call.node)).to_a + directly_in(call.body)
+    end
+
     def directly_in(node)
-      DefinitionReader.read(@source, node, macros: macros, shared: ->(call) { merged(@index.shared_group(call)) })
+      DefinitionReader.read(@source, node, asserts: @asserts, macros: macros,
+                                           shared: ->(call) { merged(@index.shared_group(call)) })
     end
 
     # What a shared group defines, or nil without one. One that runs itself adds
@@ -87,7 +102,7 @@ module SpecGuard
     # The methods of the file, and whether each does nothing but define examples.
     def macros
       @macros ||= @index.methods.to_h do |node|
-        [node.name.to_s, RspecCall.in?(node) && DefinitionReader.read(@source, node.body).empty?]
+        [node.name.to_s, RspecCall.in?(node) && DefinitionReader.read(@source, node.body, asserts: @asserts).empty?]
       end
     end
 

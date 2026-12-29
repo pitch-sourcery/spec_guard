@@ -48,7 +48,7 @@ module SpecGuard
     # The example around the line, or the group that opens on it. Only a plain
     # guard can go on a group.
     def find(file, line, reference)
-      example = file.calls.find { |call| call.example? && covers?(call, line) }
+      example = example_at(file, line)
       return own(file, example) if example
 
       group = file.calls.find { |call| call.group? && call.line == line }
@@ -56,6 +56,12 @@ module SpecGuard
       raise Error, "#{file.path}:#{line} is a group: tag the example that proves the clause" if reference
 
       group
+    end
+
+    # One in the block of `it_behaves_like` comes before that call itself.
+    def example_at(file, line)
+      examples = file.calls.select { |call| call.example? && covers?(call, line) }
+      examples.find { |call| !call.inclusion? } || examples.first
     end
 
     # Options on `it_behaves_like` would go to the shared group as arguments.

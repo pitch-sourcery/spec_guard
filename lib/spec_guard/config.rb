@@ -5,12 +5,15 @@ require "yaml"
 
 module SpecGuard
   # Settings from `.spec_guard.yml` in the project root. Every key is optional.
-  Config = Data.define(:docs, :specs, :tag, :require_plan, :all)
+  Config = Data.define(:docs, :specs, :tag, :require_plan, :all, :assertions)
 
   class Config # :nodoc:
     FILE = ".spec_guard.yml"
-    DEFAULTS = { docs: "docs/capabilities", specs: "spec", tag: "guard", require_plan: false, all: false }.freeze
+    DEFAULTS = { docs: "docs/capabilities", specs: "spec", tag: "guard", require_plan: false, all: false,
+                 assertions: [].freeze }.freeze
     TAGS = %w[guard intent].freeze
+    # The name of a method, where `*` stands for any text.
+    METHOD = /\A(?=.*[a-zA-Z])[\w*]+[?!]?\z/
 
     def self.load(root)
       path = File.join(root, FILE)
@@ -36,10 +39,17 @@ module SpecGuard
       unclear = settings.slice(:require_plan, :all).find { |_, value| value != true && value != false }
       raise Error, "#{FILE}: #{unclear.first} must be true or false" if unclear
 
+      ensure_names!(settings[:assertions])
       super(**settings, docs: folder(settings[:docs]), specs: folder(settings[:specs]))
     end
 
     private
+
+    def ensure_names!(names)
+      return if names.is_a?(Array) && names.all? { |name| name.is_a?(String) && METHOD.match?(name) }
+
+      raise Error, "#{FILE}: assertions must be a list of method names, such as [verify_total, check_*]"
+    end
 
     def folder(path)
       if path.is_a?(String) && !path.empty?

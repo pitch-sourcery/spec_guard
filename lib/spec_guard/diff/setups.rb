@@ -9,6 +9,9 @@ module SpecGuard
       Change = Data.define(:label, :was, :now, :path) do
         def lost_assertions = was.sum(&:assertions) - now.sum(&:assertions)
 
+        # How often its assertions ran and run.
+        def checks = [was, now].map { |list| Runs.sum(list.map(&:checks)) }
+
         # How many cases it ran and runs, or nil when that is not known.
         def cases = [was, now].map { |list| list.map(&:cases).then { |cases| cases.inject(1, :*) if cases.all? } }
 
@@ -20,10 +23,11 @@ module SpecGuard
       end
 
       # `pairs` holds each old example with what it became, from one suite to another.
-      def initialize(pairs, before, after)
+      def initialize(pairs, before, after, vocabulary)
         @pairs = pairs.uniq.reject { |old, new| new.nil? || old.unwritten? || new.unwritten? }
         @before = before
         @after = after
+        @vocabulary = vocabulary
         @differences = {}
         @alike = {}
       end
@@ -38,10 +42,16 @@ module SpecGuard
         reached.filter_map { |(_, loss), found| finding(found, loss) }
       end
 
+      # Whether what the example depends on got new words.
+      def renamed?(old, new)
+        was, now = [old, new].map(&:setup)
+        was.map(&:exact) != now.map(&:exact) && explained?(was, now)
+      end
+
       private
 
       def changes(old, new)
-        was, now = [old, new].map { |example| example.setup.group_by(&:label) }
+        was, now = [old, new].map { |example| example.setup.group_by { |found| @vocabulary.canonical(found.label) } }
         found = (was.keys | now.keys).filter_map do |label|
           difference(label, was.fetch(label, []), now.fetch(label, []), (now.key?(label) ? new : old).path)
         end
@@ -67,7 +77,7 @@ module SpecGuard
 
       # When only the order changed, that is a change to all of them.
       def compare(label, was, now, path)
-        return if was.map(&:text) == now.map(&:text)
+        return if explained?(was, now)
 
         gone = beyond(was, now)
         added = beyond(now, was)
@@ -76,6 +86,12 @@ module SpecGuard
           added = now
         end
         Change.new(label: label, was: gone, now: added, path: path) unless gone.empty? && added.all?(&:growth?)
+      end
+
+      # Whether they are the same, but for the words that the change replaced.
+      def explained?(was, now)
+        was.map(&:text) == now.map(&:text) &&
+          @vocabulary.explains?(*[was, now].map { |list| list.map(&:exact).join("\n") })
       end
 
       # The definitions in `list` that have no equal in `others`.
@@ -90,12 +106,26 @@ module SpecGuard
       # What the example lost with the change, in words, or nil.
       def loss(change, old, new)
         lost = change.lost_assertions
-        return "lost #{Wording.count(lost, 'assertion')}" if lost.positive? && old.assertions > new.assertions
-        # An example that is skipped now is reported itself.
-        return if old.skipped? || new.skipped?
+        if lost.positive? && old.assertions > new.assertions && !call_gone?(change, old, new)
+          return "lost #{Wording.count(lost, 'assertion')}"
+        end
 
+        # An example that is skipped now is reported itself.
+        lost_run(change, old, new) unless old.skipped? || new.skipped?
+      end
+
+      # Whether the example only stopped calling a method. Then the loss is its own.
+      def call_gone?(change, old, new)
+        change.now.empty? && change.was.all?(&:method?) && old.digest != new.digest &&
+          new.own_assertions(old) < old.own_assertions
+      end
+
+      def lost_run(change, old, new)
         lost = lost_cases(change, old, new)
         return "lost #{Wording.count(lost, 'case')}" if lost.positive?
+
+        was, now = change.checks
+        return now.fewer(was) if fewer_checks?(change, old, new)
 
         "can now skip" if new.skips > old.skips && change.now.any? { |definition| new.skippable?(definition) }
       end
@@ -110,6 +140,13 @@ module SpecGuard
         return change.kept? ? was - now : 0 unless before && after
 
         moved_inside?(change, old, new, before.fdiv(after)) ? 0 : [before - after, 0].max
+      end
+
+      # Whether a loop in it lost cases, and no other loop makes up for that: not in the
+      # rest of the setup, and not in the example.
+      def fewer_checks?(change, old, new)
+        was, now = change.checks
+        change.kept? && now.fewer_than?(was) && new.all_checks.fewer_than?(old.all_checks)
       end
 
       # Whether a loop that was around the example is now in it, around every assertion.
@@ -133,7 +170,7 @@ module SpecGuard
         at = change.now.first || change.was.first
         Finding.new(severity: :notice, path: change.path, line: at.line, column: at.column,
                     code: loss ? "setup/weakened" : "setup/changed",
-                    message: "#{change.label} #{loss || verb(change)}: #{reach(guarded, examples.size, loss)}")
+                    message: "#{at.label} #{loss || verb(change)}: #{reach(guarded, examples.size, loss)}")
       end
 
       def verb(change)

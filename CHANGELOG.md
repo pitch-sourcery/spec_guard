@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### New
+
+- `assertions:` in `.spec_guard.yml` names the methods of your own that assert something, such as `verify_total` or `check_*`. `diff` and `check` then count them.
+- Mocha's `expects`, and any method with the word `assert` or `refute` in its name, such as `sidekiq_assert_enqueued_jobs`, count as assertions. So does a `.to` on a variable that holds an `expect`.
+- An example in the block of an `it_behaves_like` or `include_examples` is read as an example. `check` finds its tag, `tag` can write one, and `diff` reports what happened to it.
+
+### Changed
+
+- Each call of a helper in the same file counts for all that the helper asserts. It used to count as one, or as two for a helper named like an assertion, so `diff` could report a loss when assertions only moved into a helper, and gave the wrong number when a call was taken out.
+- `diff` reports a case that was taken out of a loop when another loop in the same example, helper or hook has a size that is not known. It used to give up on the whole of it. A block given to a method such as `I18n.with_locale` is one of those.
+- `diff` no longer reports a module around the groups of a file (`setup/changed`) for each edit in it. What else is in the module still counts.
+- `diff` no longer reports a shared group as changed (`setup/changed`) when only a tag in it changed. A tag that is gone still has its own notice.
+- `diff` follows a spec file that was renamed, and compares its examples with the ones they became. It used to report each of them as gone (`proof/removed`), unless its text was the same.
+- `diff` recognises a new name. When `brief_spec.rb` became `proposal_spec.rb`, an example that differs only in “brief” and “proposal” is not reported on its own, and neither is its setup. One notice (`spec/renamed`) lists the files. An old word that comes back is still reported.
+- `diff` no longer says that a clause moved its proof (`evaluation/moved`) when its spec file was only renamed.
+- `diff` reports a case that was taken out of a loop in a helper method or a hook, and a call that was taken out of a helper (`setup/weakened`). With `--all` and no tag, it used to say nothing.
+- `diff` follows the examples of a clause that ended (superseded, retired or deleted). One that is still there and got weaker is reported (`proof/weakened`, `proof/skipped`, `proof/unused`, `setup/weakened`). One that is gone or checks something else is named under the notice for the clause. It used to say nothing about them, with `--all` as well.
+- `diff` no longer takes an example of a clause that ended for another one, much like it, that is gone.
+- `check` fails when a clause that has ended still lists a spec file that does not exist (`evaluation/missing-file`). `sync` empties the list of a clause that has ended, as `supersede` and `retire` do.
+
 ## [0.4.0] - 2026-12-28
 
 ### Changed
